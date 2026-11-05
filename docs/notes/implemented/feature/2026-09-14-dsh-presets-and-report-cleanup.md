@@ -14,6 +14,13 @@ DSH SDK 没有原生 agentPreset initialize 字段，使用公开 launch patches
 
 DSH 0.1.7-rc.2 重构了预设机制，本项目按新布局适配：预设资产由 `packages/preset/agent-presets/presets/<id>/agent.cordis.yml` 改为 `packages/bundle/web-app/presets/<id>.patch.yml`，整份 YAML 作为**第二个 launch patch 层**交付（它含 `!!js` 标签，JSON 层无法承载），与 DSH 自己经 `dsh.bundle.patch` 装载的方式一致；注册表入口改为 `packages/preset/agent-preset-registry/lib/index.js`，其 Config 只剩 `default`（旧的 includeShippedRoot/includeUserRoot/roots 已删除）。两个新事实必须显式处理：预设声明行与 bridge 在同一批 insert 里**并发**激活，直接 mount 会随机拿到空列表，因此 bridge 轮询 `list()` 并先查声明是否 broken；「创造」预设依赖两个宿主行（`@deepseek-ai/dsh-tool-cordis/host` 与 subagent 模型选择设置），缺任一个启动即失败。评分会话（reviewOnly）同样改为声明一个只含评分 persona 的预设层，不再写 scratch 目录。`--check` 现在也校验预设挂载前置条件——此前它会在预设资产缺失时报「预检通过」，属假通过。预设资产**随 DSH 版本变化**（0.2.1-rc.2 改了 persona 的 `suffix`、ptc 增删的插件行与 plan-mode 提示词），本项目原样交付 DSH 自带文本，因此同一预设名跨 DSH 版本不是同一实验条件；源预设指纹会随之改变，`comparisonGroups` 报漂移、续跑拒绝混用，跨版本比较必须换新的 `--experiment-id`。
 
+0.2.2-rc.1 的同步只改了两处代码，都是把「静默」换成「可诊断」：
+
+- **迁移平面按结构解析**（`agentPlaneDisabledRows`）。旧写法用起点注释 `# ── the agent plane moves behind agent presets` 与终点注释 `# The preset roster.` 夹出平面；0.2.2-rc.1 把终点那句改名成 `# The preset selection registry …`，截断于是**静默失效**、平面一路延伸到文件末尾（当日恰好没有多收行，但任何在平面之后新增的 disabled 行都会被混进启动补丁）。现在按「顶层 `- id: X` 的下一行是不是 `disabled: true`」取行，起点注释仍要求存在：整段机制被移除时报错重同步，而不是启动一个工具全留在宿主平面的会话。指纹相应改为按行 id 计入而不是按注释原文——注释改写不影响会话内容，不该改变指纹。
+- **提示词不得以 `/` 开头**。0.2.2 起 SDK 的 `run` 走 `session/query` 原生路由：文本先按命令名在当前 Agent 的命令表里解析，命中 `compact`/`permission`/`plan`/`goal` 就作为原生命令执行，提示词根本送不到模型。题库提示词一律是普通文本，命中即说明提示词被改坏；静默当命令执行等于静默误判，因此在创建运行时之前直接拒绝，不改写提示词原文。
+
+同版本内保持不变的耦合点：注册表 Config 仍只有 `default`/`selectedDefault`，`list()/mount()/composeFrom/composedPreset` 与 `broken` 诊断形状不变；`sdk-jsonrpc-server` 行的 `maxTokensAsSuccess`、`session-persistence-jsonl`/`storage-json` 的 `root`、`attachment-local` 的 `dshHome` 覆盖都仍然有效；`SUPPORTED_THINKING_FORMATS`（11 项）、`THINKING_LEVELS`（7 项）、`MODALITIES`（text/image）与镜像枚举一致。SDK 新增的 `approvalRequests`/`onUserQuestion` 默认关闭（运行时侧默认 `approvalRequests = false`，仍走原生 in-process 应答器），本项目不采用即无行为变化。
+
 新增预设、单个思考等级与报告输出选项，保留既有 --modes 多思考等级接口。预设和思考等级形成独立组合，固定一个模型，保持各组合分别计分。每个实验使用独占临时根和 RunStore，DSH 会话/存储/附件/新预设输出重定向本次 scratch。最终作答、评分、裁判及分级证据打包 gzip JSON，逐文件和压缩文件回读校验，报告保存成功后才删除临时根。
 
 ## Alternatives considered
@@ -33,4 +40,6 @@ DSH 0.1.7-rc.2 重构了预设机制，本项目按新布局适配：预设资�
 - 真实 DSH SDK 对 127.0.0.1 假 SSE：四预设各1次均 completed，工具数量为26/1/1/33，实际发送 deepseek-v4-flash、reasoning_effort=high、thinking.enabled；临时 home/workspace/runtime、HTTP 服务及 SDK 运行时全部关闭清理。验收代码通过 stdin 执行，没有遗留脚本或外部模型调用。
 - 归档/清理与编排首轮定向8/8：含 Windows junction 拒绝、错误所有权、证据独立回读、输出失败保留、失败代码归档和最后评分阶段取消。
 - 最终 `pnpm check` 通过：15个测试文件198项测试、类型检查、55题目录一致性、Web生产构建；包含同一思考等级下不同预设独立评分与预设指纹漂移回归。
+- 0.2.2-rc.1 同步：`packages/evaluation/src/dsh.test.ts` 28 项通过，含两条新回归——迁移平面在终点注释改名后不再延伸到文件末尾、以 `/` 开头的提示词在创建运行时之前被拒（假 factory 未被调用）。
+- 0.2.2-rc.1 实测挂载：真实 `runDsh` 逐个挂载 standard/ptc/minimal/cordis 与 reviewOnly 评分路径，五次均 `observedPresets` 等于请求值。探针故意使用不存在的模型，失败发生在预设挂载之后、首个模型请求之前，因此**模型调用为 0**，`finishReason: error` 是预期的探针结果。
 - Windows CLI 首次预检发现 pnpm 的 PowerShell shim 将逗号列表转为空格，已针对性修复列表解析。四预设统一 High、中文“创造”与多题/多思考列表两种命令预检均通过，预检临时目录已自动清理，模型调用0。

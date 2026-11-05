@@ -1,5 +1,27 @@
 # 开发交接与执行手册
 
+## 2026-11-05 DSH 0.2.2-rc.1 同步：两处语义漂移已修，实测挂载通过
+
+DSH 从 0.2.1-rc.2 升级到 0.2.2-rc.1（`~/.dsh` 的 sdk profile 不变）。本轮**不是**纯文档同步：diff 出两处会静默改变行为的地方，都改成了显式失败。
+
+**体检**：`pnpm dsh:doctor` 的九条资产路径与八项包解析全 OK（含启动补丁插入的五个模块名）。两项 FAIL 都是不变的：sdk profile 不含 web-app bundle（自动作答不需要插件预设），以及 `data/container/runtime.json` 缺失（`data/` 被 git 忽略；镜像 `sha256:a101cfd8…` 本体仍在，按 docs/container-setup.md 恢复记录即可，不必 `pnpm container:build`）。
+
+**改动一：迁移平面改为结构解析**（`packages/evaluation/src/dsh.ts` 新增 `agentPlaneDisabledRows`）。旧写法用起点注释 `# ── the agent plane moves behind agent presets` 与终点注释 `# The preset roster.` 夹出平面；0.2.2-rc.1 把终点那句改名成 `# The preset selection registry …`，于是 `split()` 的第二半静默失效、平面一路延伸到文件末尾。当日实测两种解析都返回同一 22 行（平面之后没有其它顶层 `disabled: true` 行，`tool-subagent-list-agents` 那行随 0.2.2 一并删除），**所以这不是已经发生的故障，而是一个随时会被触发的静默陷阱**：解析结果改按「顶层 `- id: X` 的下一行是不是 `disabled: true`」取行，起点注释仍要求存在（整段机制被移除 → 报错重同步，而不是启动一个工具全留在宿主平面的会话）。预设指纹相应改为按行 id 计入——注释改写不影响会话内容，不该改变指纹。`scripts/dsh-doctor.ts` 新增「迁移平面解析」一行把行数打出来，漂移从此可见。
+
+**改动二：提示词不得以 `/` 开头**（`runDsh` 前置校验）。0.2.2 起 SDK 的 `run` 改走 `session/query` 原生路由：文本先按命令名在当前 Agent 的命令表里解析，命中 `compact`/`permission`/`plan`/`goal` 就作为原生命令执行，提示词根本送不到模型。题库提示词一律是普通文本（`comparisonPrompt` 与裁判提示词都不以 `/` 开头），命中即说明提示词被改坏；静默当命令执行等于静默误判，因此直接拒绝，**不改写提示词原文**（改写会改变实验条件）。
+
+**未漂移的耦合点（逐个核对过，不是推断）**：注册表 Config 仍只有 `default`/`selectedDefault`，`list()/mount()/composeFrom/composedPreset` 与 `broken` 诊断形状不变（0.2.2 只是把投影句柄挪到 `Service.init` 并多注入 `agents`）；`sdk-jsonrpc-server` 行的 `maxTokensAsSuccess`、`session-persistence-jsonl`/`storage-json` 的 `root`、`attachment-local` 的 `dshHome` 覆盖都仍然有效；`SUPPORTED_THINKING_FORMATS`（11 项）、`THINKING_LEVELS`（7 项）、`MODALITIES`（text/image）与镜像枚举逐项相同。SDK 新增的 `approvalRequests`/`onUserQuestion` **默认关闭**（server 侧 `approvalRequests = false`，仍走原生 in-process 应答器），不采用即无行为变化。ptc 预设把 `tool-presentation(mode: ptc)` 换成 `tool-executor-ptc`、subagent 的 `modelSelectionSettings` 换成 `modelSelection/modelDiscovery`，本项目原样转交 YAML，无代码耦合。
+
+**实测挂载（模型调用 0）**：真实 `runDsh` 逐个挂载 standard/ptc/minimal/cordis 与 reviewOnly 评分路径，五次全部 `observedPresets` 等于请求值。探针故意用不存在的模型，失败发生在预设挂载之后、首个模型请求之前，因此 `finishReason: error` 是预期的探针结果，**不等于预设失败**；探针临时目录已按名逐个清理。
+
+**必须注意的实验语义**：`packages/bundle/web-app/presets/*.patch.yml` 内容又变了，同一预设名跨 DSH 版本仍不是同一实验条件；指纹已随预设文本变化，`comparisonGroups` 会报漂移、续跑拒绝混用，新一轮必须用新的 `--experiment-id`。
+
+**目录发现也实测过**（0.2.2 改了 llm-pi-ai 的默认容量与适配器内部，故不能只看路径）：`discoverDshModels` 读到多个供应商模型（如 `codex-chatgpt` 8 个模型，带 `none/low/medium/high/xhigh/max` 等级），`discoverDshPresets` 读到 standard/ptc/minimal/cordis 四项且来源为 bundle 文件——预设 `name` 为 null 是**既有**行为（0.2.1 的 YAML 里也没有 `config.name`），不是本轮漂移。`pnpm dsh:compare --check` 在容器运行时可用时通过，报「本地预检通过（含预设挂载前置条件）」。
+
+**本轮验证**：`pnpm check` exit 0（**419 项**测试、28 个文件、类型检查、55 题目录一致性、Web 生产构建），`pnpm dsh:doctor` 只剩两项不变 FAIL；新增两条回归（迁移平面在终点注释改名后不再延伸到文件末尾、`/` 开头提示词在创建运行时之前被拒）在 `packages/evaluation/src/dsh.test.ts` 内通过。
+
+**未做**：未调用真实作答或裁判模型（模型评测仍暂停，真实裁判与发布校准继续待定）；未重建固定镜像；`data/container/runtime.json` 未伪造——它的 `baseImages`/`versions` 是构建期测出来的事实，凭空补一份等于造假记录，需要时按文档重跑 `container:build` 或按镜像 ID 手工恢复。
+
 ## 2026-10-19 流式输出按作答分框：并发各看各的，作答过程补齐
 
 用户反馈两件事：「并发时所有对话的信息都显示在一个流失（流式）输出面板中」，以及「流式输出只能看到工具不能看到输出的信息，需要补齐（类似完整的 agent 显示过程）」。本轮把这两件事一起解决。

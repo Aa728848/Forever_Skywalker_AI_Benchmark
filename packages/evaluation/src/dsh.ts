@@ -477,6 +477,41 @@ function childEnvironment(env: NodeJS.ProcessEnv, dshHome: string, workspacePerm
 /** 预设补丁层的相对路径；DSH 把它作为 web-app bundle 的 `dsh.bundle.patch` 第二层交付。 */
 const shippedPresetPatch = (preset: DshPreset): string => `packages/bundle/web-app/presets/${preset}.patch.yml`;
 
+/** DSH 在 web-app 补丁层里标记「agent 平面移到预设之后」的那句注释。 */
+export const agentPlaneMarker = '# ── the agent plane moves behind agent presets';
+
+/**
+ * 迁移平面里被 web 面禁用的宿主行 id：SDK 会话据此把宿主平面让给预设。
+ *
+ * 按**结构**取，不按注释文本截断。旧写法用终点注释 `# The preset roster.` 收尾，
+ * DSH 0.2.2-rc.1 把这句改名成 `# The preset selection registry …`，截断于是**静默**
+ * 失效、平面一路延伸到文件末尾：那么一天谁在平面之后加一条 disabled 行，它就会被
+ * 混进启动补丁。这里改为「顶层 `- id: X` 的下一行（跳过空行与注释）是不是
+ * `disabled: true`」，增删注释不再改变解析结果。
+ *
+ * 扫描在第一条顶层 `- insert:` 处停止：注册表 insert 就是这段平面的终点，后面的行属于
+ * 别的区块，不该被当成「预设缺席时要让出的宿主行」。
+ *
+ * 起点注释仍要求存在：它是「这段行属于 agent 平面」的意图声明。整段机制被移除时
+ * 应当重新同步，而不是靠猜继续启动。
+ */
+export function agentPlaneDisabledRows(patchText: string): string[] {
+  const start = patchText.indexOf(agentPlaneMarker);
+  if (start < 0) throw new Error('DSH 未提供可识别的 Agent 预设迁移配置；拒绝把 SDK 默认工具标为指定模式。');
+  const lines = patchText.slice(start).split(/\r?\n/);
+  const rows: string[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    // 注册表 insert 是这段平面的终点；后面的行属于别的区块。
+    if (lines[index]!.trimEnd() === '- insert:') break;
+    const id = /^- id: ([a-z0-9-]+)$/.exec(lines[index]!.trimEnd());
+    if (id === null) continue;
+    let next = index + 1;
+    while (next < lines.length && (lines[next]!.trim() === '' || lines[next]!.trimStart().startsWith('#'))) next += 1;
+    if (lines[next]?.trim() === 'disabled: true') rows.push(id[1]!);
+  }
+  return rows;
+}
+
 /** 预设注册表插件：新机制下由插入行声明，不再从 preset 包源码路径读取。 */
 const presetRegistryModule = 'packages/preset/agent-preset-registry/lib/index.js';
 
@@ -531,8 +566,7 @@ function preparePreset(
   const presetText = presetAsset === undefined ? reviewPresetPatch(preset) : readFileSync(presetAsset, 'utf8');
   checkPresetPatchText(presetText, preset, presetAsset ?? '评分会话自建预设');
   const web = readFileSync(readAsset('packages/bundle/web-app/cordis.patch.yml'), 'utf8');
-  const plane = web.split('# ── the agent plane moves behind agent presets')[1]?.split('# The preset roster.')[0];
-  const disabled = [...(plane ?? '').matchAll(/^- id: ([a-z0-9-]+)\r?\n  disabled: true\r?$/gm)].map(match => match[1]!);
+  const disabled = agentPlaneDisabledRows(web);
   if (disabled.length === 0) throw new Error('DSH 未提供可识别的 Agent 预设迁移配置；拒绝把 SDK 默认工具标为指定模式。');
   mkdirSync(scratch, { recursive: true });
   const bridge = join(scratch, 'preset-bridge.mjs');
@@ -593,9 +627,10 @@ export async function apply(ctx) {
     writeFileSync(file, JSON.stringify(providerRows, null, 2), { encoding: 'utf8', flag: 'wx' });
     return file;
   })();
-  // 指纹代表本次实际挂载内容：预设声明文本 + 迁移平面 + 项目供应商层。
+  // 指纹代表本次实际挂载内容：预设声明文本 + 迁移平面让出的宿主行 + 项目供应商层。
   // 少了最后一项，改供应商档案不会改变指纹，两次配置不可比的作答会被当成同一条件。
-  const digest = createHash('sha256').update(presetText).update(plane!);
+  // 平面按行 id 计入而不是按注释原文：注释改写不影响会话内容，不该改变指纹。
+  const digest = createHash('sha256').update(presetText).update(JSON.stringify(disabled));
   if (providerRows !== null) digest.update(JSON.stringify(providerRows));
   return {
     patch, presets: [presetPatch, ...(providerPatch === undefined ? [] : [providerPatch])],
@@ -623,6 +658,13 @@ export async function runDsh(options: DshRunOptions, dependencies: DshDependenci
   }
   if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0 || options.timeoutMs > 2_147_483_647
     || !Number.isSafeInteger(options.maxTokens) || options.maxTokens <= 0) throw new Error('DSH 超时与每请求输出 Token 上限必须是有效正整数。');
+  // DSH 0.2.2 起 SDK 的 run 走 session/query 原生路由：以 / 开头的文本先按命令名在
+  // 当前 Agent 的命令表里解析，命中 compact/permission/plan/goal 就作为原生命令执行，
+  // 提示词根本送不到模型。题库提示词一律是普通文本，命中即说明提示词被改坏；
+  // 静默当命令执行等于静默误判，因此在启动运行时之前直接拒绝。
+  if (options.prompt.trimStart().startsWith('/')) {
+    throw new Error('DSH 提示词不能以 / 开头：新版 SDK 会把 compact/permission/plan/goal 命令当作原生命令执行，提示词不会送达模型。');
+  }
   options.signal?.throwIfAborted();
   const installation = checkDshInstallation(options.dshRoot);
   const workspace = realpathSync(options.workspace);

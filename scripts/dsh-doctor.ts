@@ -14,6 +14,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { agentPlaneDisabledRows } from '../packages/evaluation/src/dsh.ts';
 
 const dshRoot = process.env.BENCH_DSH_ROOT ?? 'C:/Users/A/Documents/deepseek-harness';
 const dshHome = process.env.BENCH_DSH_HOME ?? join(homedir(), '.dsh');
@@ -67,11 +68,24 @@ check('本 profile 可注册预设', profileHasRegistry,
     ? '含 web-app bundle，插件可在运行期注册预设'
     : '不含 web-app bundle：插件声明的预设会静默降级到已废弃的 .agent-presets 目录（重装插件无效，缺的是注册表服务）');
 
-// 4. 关键包能否从该 profile 解析（本轮踩过 settings-file 改名）
-for (const pkg of ['@deepseek-ai/dsh-settings', '@deepseek-ai/dsh-agent-preset', '@deepseek-ai/dsh-llm']) {
+// 4. 关键包能否从该 profile 解析（本轮踩过 settings-file 改名）。
+// 后五项是启动补丁实际插入的模块名：作答会话按名字装载它们，改名即启动失败。
+for (const pkg of ['@deepseek-ai/dsh-settings', '@deepseek-ai/dsh-agent-preset', '@deepseek-ai/dsh-llm',
+  '@deepseek-ai/dsh-tool-subagent/model-selection-settings', '@deepseek-ai/dsh-cordis-host-runner',
+  '@deepseek-ai/dsh-tool-cordis/host', '@deepseek-ai/dsh-llm-pi-ai', '@deepseek-ai/dsh-persona']) {
   let resolved: string | null = null;
   try { resolved = createRequire(pathToFileURL(join(profileDir, 'package.json')).href).resolve(pkg); } catch { /* 未安装 */ }
   check('解析 ' + pkg, resolved !== null, resolved ?? '无法从该 profile 解析');
+}
+
+// 4b. 迁移平面必须仍能解析成宿主行清单：0.2.2-rc.1 把终点注释句改名后，
+// 旧写法的截断静默失效，这里按真实文件解析并把行数列出来，好让漂移看得见。
+try {
+  const rows = agentPlaneDisabledRows(readFileSync(join(dshRoot, 'packages/bundle/web-app/cordis.patch.yml'), 'utf8'));
+  check('迁移平面解析', rows.length > 0,
+    rows.length + ' 行顶层 disabled（含 ' + rows.slice(0, 3).join('、') + ' 等）');
+} catch (error) {
+  check('迁移平面解析', false, error instanceof Error ? error.message : '迁移平面解析失败');
 }
 
 // 5. settings 宿主：本项目已不装载它，但需确认它仍在（供真实作答的 DSH 使用）

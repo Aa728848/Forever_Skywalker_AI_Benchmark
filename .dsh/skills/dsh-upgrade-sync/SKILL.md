@@ -37,17 +37,19 @@ $env:BENCH_DSH_PROFILE='web'; pnpm dsh:doctor
 
 ```powershell
 pnpm check                                                    # 类型 + 目录 + 测试 + 构建
-pnpm dsh:compare --check --provider <供应商> --model <模型> --preset standard --reasoning high --tasks CACHE-02
+pnpm dsh:compare --check --provider <供应商> --model <模型> --preset standard --reasoning high --tasks FE-04
 ```
 
 `--check` 现在会校验预设挂载前置条件（曾经会在资产缺失时报「预检通过」的假通过），但仍**不启动会话、不调用模型**。要确认预设真能挂载，用真实 `runDsh` 跑一次并看 `observedPresets` 是否等于请求值——**必须是实测，不能推断**。
 
-## 已知的四个耦合点（历史踩坑，改这里最可能出错）
+## 已知的六个耦合点（历史踩坑，改这里最可能出错）
 
 1. **预设资产**：`packages/preset/agent-presets/**` 已删除。现为 `packages/bundle/web-app/presets/<id>.patch.yml`，整份 YAML 作为**第二个 launch patch 层**交付（含 `!!js` 标签，JSON 层载不动）。
 2. **预设注册表**：入口是 `packages/preset/agent-preset-registry/lib/index.js`；其 Config **只剩 `default`/`selectedDefault`**。声明行与 bridge **并发激活**，直接 `mount` 会随机拿到空列表——必须轮询 `list()` 并先查 broken。
 3. **settings**：`settings-file` 已改名 `packages/settings/settings`，且**不再导出 `FileSettingsProvider`**。目录查询**不装载它**（适配器不需要它即可注册路由）。订阅渠道插件声明注入 `settings`，必须提供同形状接缝但**刻意不带 `register`**——带 `register` 会让插件改用空的进程内作用域，读不到已勾选模型。
 4. **适配器**：改为**具名导出**模块（按模块命名空间交给 cordis），DeepSeek 入口移到 `llm-deepseek-api-key`。模型清单来自 `$DSH_HOME/storages/<provider>-models.json`，查询要把这些文件复制进临时 home（**凭据一律不复制**）。
+5. **迁移平面的边界按结构取，不按注释**：`preparePreset` 从 `packages/bundle/web-app/cordis.patch.yml` 取「被 web 面禁用的宿主行」，好让预设接管工具平面。0.2.2-rc.1 把原本用来截断的终点注释 `# The preset roster.` 改名成 `# The preset selection registry …`，基于注释的 `split()` 于是**静默**把平面延伸到文件末尾。现在用 `agentPlaneDisabledRows()` 按「顶层 `- id: X` 的下一行是不是 `disabled: true`」取行，起点注释仍必须存在（缺失即报错重同步）。`pnpm dsh:doctor` 的「迁移平面解析」行会打印行数，数量突变就是这里漂了。
+6. **提示词不能以 `/` 开头**：0.2.2 起 SDK 的 `run` 走 `session/query` 原生路由，文本按命令名解析，命中 `compact`/`permission`/`plan`/`goal` 就执行命令而不是送模型。`runDsh` 在启动运行时之前拒绝这种提示词；改题库提示词时不要用 `/` 开头，也不要用「改写提示词」的方式绕开（那会改变实验条件）。
 
 ## 关于插件预设（订阅插件的 `dispatch`）
 

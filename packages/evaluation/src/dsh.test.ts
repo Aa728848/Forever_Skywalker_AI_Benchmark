@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkDshInstallation, checkDshPresetAssets, DshCleanupError, dshReviewPreset, emptyProviderStore, resolveDshPreset, resolveDshWorkspacePermission, runDsh, validateProviderProfile, type DshHarness, type DshRunOptions, type ProjectProviderStore } from './dsh.ts';
+import { agentPlaneDisabledRows, agentPlaneMarker, checkDshInstallation, checkDshPresetAssets, DshCleanupError, dshReviewPreset, emptyProviderStore, resolveDshPreset, resolveDshWorkspacePermission, runDsh, validateProviderProfile, type DshHarness, type DshRunOptions, type ProjectProviderStore } from './dsh.ts';
 
 let temporaryRoot: string;
 let options: DshRunOptions;
@@ -37,7 +37,9 @@ beforeEach(() => {
     ['apps/cli/lib/bin.js', 'throw new Error("fake CLI must not start")'],
     ['packages/core/scope/lib/index.js', 'export const createScope = () => {};'],
     ['packages/preset/agent-preset-registry/lib/index.js', 'export default {};'],
-    ['packages/bundle/web-app/cordis.patch.yml', '# ── the agent plane moves behind agent presets\n- id: tool-bash\n  disabled: true\n- id: tool-fs\n  disabled: true\n# The preset roster.'],
+    // 0.2.2-rc.1 的平面是「一串顶层 disabled 行 + 末尾注册表 insert」，终点不再有
+    // `# The preset roster.` 这类可截断的注释句；夹具按现在的布局写。
+    ['packages/bundle/web-app/cordis.patch.yml', '# ── the agent plane moves behind agent presets\n\n- id: tool-bash\n  disabled: true\n\n- id: tool-fs\n  disabled: true\n\n- insert:\n    - id: agent-preset-registry\n'],
     ...['standard', 'ptc', 'minimal', 'cordis'].map((id, index) => [`packages/bundle/web-app/presets/${id}.patch.yml`, presetPatchText(id, index + 1)]),
   ]) {
     const target = join(dshRoot, path!);
@@ -305,6 +307,35 @@ describe('DSH automation adapter', () => {
     expect(() => checkDshPresetAssets(options.dshRoot, ['cordis'])).toThrow('ENOENT');
     rmSync(join(options.dshRoot, 'packages/preset/agent-preset-registry/lib/index.js'));
     expect(() => checkDshPresetAssets(options.dshRoot, ['standard'])).toThrow('ENOENT');
+  });
+
+  it('迁移平面按结构解析：终点注释改名不再把平面延伸到文件末尾', () => {
+    // 0.2.1 及更早：终点是 `# The preset roster.`。0.2.2-rc.1 把这句改名后，
+    // 旧写法的截断静默失效——这里盯住那个回归：改名之后的 disabled 行必须仍然只算平面内那些。
+    const legacy = [agentPlaneMarker, '# ── 概览', '- id: overview-row', '  config:', '    path: x', '',
+      '- id: tool-bash', '  disabled: true', '', '# The preset roster.', '- insert:', '    - id: registry', ''].join('\n');
+    expect(agentPlaneDisabledRows(legacy)).toEqual(['tool-bash']);
+    // 改名后：终点句不再存在，平面之后的普通行不该被误收，平面内的行一个都不能丢。
+    const renamed = [agentPlaneMarker, '', '- id: tool-bash', '  disabled: true', '', '- id: tool-pty',
+      '  disabled: true', '', '# The preset selection registry. The shipped preset declarations follow',
+      '- insert:', '    - id: agent-preset-registry', '      name: x', ''].join('\n');
+    expect(agentPlaneDisabledRows(renamed)).toEqual(['tool-bash', 'tool-pty']);
+    // 注册表 insert 之后的行属于别的区块：即便它们也写着 disabled: true，也不能进这份清单。
+    const afterInsert = [...renamed.split('\n'), '- id: ui-only-row', '  disabled: true', ''].join('\n');
+    expect(agentPlaneDisabledRows(afterInsert)).toEqual(['tool-bash', 'tool-pty']);
+    // 整个机制被移除时必须报错重同步，而不是启动一个工具全在宿主平面的会话。
+    expect(() => agentPlaneDisabledRows('- id: tool-bash\n  disabled: true\n')).toThrow('迁移配置');
+  });
+
+  it('以 / 开头的提示词在启动运行时之前被拒绝，不交给 DSH 当原生命令执行', async () => {
+    // DSH 0.2.2 起 run 走 session/query：/compact、/permission、/plan、/goal 会被当命令执行，
+    // 提示词送不到模型。静默当命令跑等于静默误判，因此拒绝而不是改写提示词。
+    const createHarness = vi.fn((): DshHarness => ({ run: async () => result('completed'), close: async () => {} }));
+    await expect(runDsh({ ...options, prompt: '  /compact 现在压缩上下文' }, { createHarness })).rejects.toThrow('不能以 / 开头');
+    expect(createHarness).not.toHaveBeenCalled();
+    // 普通文本里的斜杠不是提示词开头，不受影响。
+    await expect(runDsh({ ...options, prompt: '阅读 tasks/CACHE-04/TASK.md，按 a/b 约定实现。' }, { createHarness }))
+      .resolves.toMatchObject({ finishReason: 'completed' });
   });
 
   it('rejects mismatched installations before the runtime factory is called', async () => {
