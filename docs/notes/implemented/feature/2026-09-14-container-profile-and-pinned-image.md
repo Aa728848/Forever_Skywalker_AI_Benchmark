@@ -48,6 +48,7 @@ M1-03 此前对 `linux-container` 档案一律直接拒绝：本机没有容器�
   这一点在结果说明里明确写出，不会宣称“隐藏资产不可见”。
 - 镜像必须自带题目所需的运行时（node 命令用 node 镜像，LSP-01/THR-03 需要 .NET 10 镜像），
   并且必须按 digest 预载到执行机；这条要求现在写进了结果说明与交接手册。
+- `data/container/runtime.json` 现为 2026-11-16 按镜像 ID 手工恢复的记录：image/imageDigest 经 `docker image inspect` 核实本体仍在，versions 用与 `container:build` 相同命令在不可变镜像上重测；baseImages 是构建脚本固定的拉取 tag 而非 manifest digest（原始 digest 随 `data/container/` 目录丢失，不可恢复），溯源写在文件的 `restored` 字段。镜像未重建。
 - Windows 上用 `--volume <宿主路径>:<容器路径>` 挂载；已在单元测试里覆盖 `C:\...` 形式，真实 Docker Desktop 行为待实跑确认。
 
 ## Verification

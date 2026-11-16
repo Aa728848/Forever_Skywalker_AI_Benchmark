@@ -1,5 +1,21 @@
 # 开发交接与执行手册
 
+## 2026-11-16 DSH 0.2.2-rc.3 同步：无需代码适配，实测挂载与预检通过
+
+DSH 从 0.2.2-rc.1 升级到 0.2.2-rc.3。本轮**没有任何项目代码改动**——逐文件 diff 两个 release 标签之间的全部耦合路径并实测，全部兼容。
+
+**体检**：`pnpm dsh:doctor` 九条资产路径与全部包解析 OK，迁移平面仍 22 行。原「固定镜像记录」FAIL 已消除：`data/container/` 整个目录曾丢失，镜像本体经 `docker image inspect` 核实仍在（创建时间 2026-09-14T11:17:52Z），按镜像 ID 手工恢复 `runtime.json`——versions 用构建脚本同款命令重测、与 docs/container-setup.md 一致；baseImages 原始 manifest digest 不可恢复，用固定 tag 并在文件 `restored` 字段写明溯源（事实见容器档案 Note）。`pnpm container:status` 通过。剩唯一 FAIL 是不变的 sdk profile 不含 web-app bundle（自动作答不需要插件预设）。
+
+**diff 结论（rc.1→rc.3，逐耦合点）**：迁移平面 `cordis.patch.yml` 的变更全在 web 面行与注释，用项目自己的 `agentPlaneDisabledRows` 对两版文本实测解析出完全相同的 22 行；注册表仅 `session.ts` 注释变化，事件形状与 Config 不变；persona、settings 与枚举所在的 `llm-pi-ai/catalog.ts` 零源码变化；DeepSeek 与 pi-ai 适配器保持具名导出（pi-ai 新增 Gemini 协议与 Anthropic 思考前缀绑定、DeepSeek 凭据解析移入 `resolveDeepSeekApiKey`，均为内部行为）；SDK server 只改 subagent 归属/恢复语义（`parentSessionId` 取自事件、`waitForTreeWork`、拒绝直接恢复 subagent 会话），run 路由与审批默认未变，本项目不消费这些面；CLI `bin.js` 入口不变（新增 installed-bin 入口与 `DSH_USER_AGENT_SUFFIX`，无耦合）；vendored cordis 核心无代码变更（vendor 只有 README 与旧升级计划文档删除）。
+
+**实测（模型调用 0）**：真实 `runDsh` 逐个挂载 standard/ptc/minimal/cordis 与 reviewOnly，五次 `observedPresets` 均等于请求值（探针用不存在的模型，失败在挂载后、首个模型请求前；临时 home 镜像真实布局：复制小配置文件 + junction 指向真实 `profiles/node_modules`，凭据一律不复制；junction 先摘除、残留按名清理）。目录发现实测读到 14 个供应商（codex-chatgpt 8 模型等）、4 个 bundle 预设（name 为 null 是既有行为）。`pnpm dsh:compare --check --provider deepseek-official --model deepseek-chat --preset standard --reasoning high --tasks FE-04` 通过。注意：裸 `docker` 命令（PATH 上的上下文）连不上引擎，项目脚本使用的 Docker Desktop CLI 可用——容器预检以项目配置为准。
+
+**实验语义**：预设 YAML 内容又变了（standard 的 skill-filesystem 增 `customSkillDirs` !!js 表达式、ptc 增 tool-office、cordis/ptc 的 tool-subagent-control 增 `interrupt: false`、cordis persona prefix 增句），指纹随文本变化，`comparisonGroups` 会报漂移、续跑拒绝混用，新一轮必须用新的 `--experiment-id`。
+
+**本轮验证**：typecheck、catalog:check、Web 生产构建通过；vitest **418/419**。唯一失败是**既有时序敏感测试簇，与 DSH 无关**：`apps/api/src/launches.test.ts` 的「窗口四 GET 纯读」「supervisor 已死残留口径」「POST 纯读」在不同运行中漂移（四次运行失败集 1→3→1→2，树无任何改动）；装置用 fake-child.mjs 与 fake-provider，不加载 DSH 资产；两文件最后变更 2026-10-18，早于上次全绿（11-05）。失败模式是两次连续 GET 之间进程存活/归属观测翻转（20 秒睡眠的子进程在约 1 秒被测为 dead；退出事实落盘与 supervisor 进程退出之间的窗口）。真正调用 `dsh:compare --check` 的 supervisor 令牌测试在 rc.3 下全部通过。**该测试簇需单独甄别修复，不在本轮范围**。
+
+**未做**：未调用真实作答或裁判模型（模型评测仍暂停）；未重建固定镜像；未改项目代码。
+
 ## 2026-11-05 DSH 0.2.2-rc.1 同步：两处语义漂移已修，实测挂载通过
 
 DSH 从 0.2.1-rc.2 升级到 0.2.2-rc.1（`~/.dsh` 的 sdk profile 不变）。本轮**不是**纯文档同步：diff 出两处会静默改变行为的地方，都改成了显式失败。
