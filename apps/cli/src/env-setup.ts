@@ -3,21 +3,27 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { readProjectEnvironment, saveProjectEnvironment, missingGroups } from '@fsa/config';
-import { dshWorkspacePermissionLabels, resolveDshWorkspacePermission, type discoverDshModels } from '@fsa/evaluation';
-import { collectJudgeSetup, type JudgeSetupIO } from './judge-setup.ts';
+import { dshWorkspacePermissionLabels, resolveDshWorkspacePermission } from '@fsa/evaluation';
+
+/** 终端交互端口：ask/secret 返回 null 表示输入结束。 */
+export interface SetupIO {
+  ask(prompt: string): Promise<string | null>;
+  secret(prompt: string): Promise<string | null>;
+  say(message: string): void;
+}
 
 export interface EnvironmentSetupResult { env: NodeJS.ProcessEnv; saved: boolean; cancelled: boolean }
 class SetupCancelled extends Error {}
 const present = (value: string | undefined) => Boolean(value?.trim());
 const imageId = /^sha256:[a-f0-9]{64}$/;
 
-async function value(io: JudgeSetupIO, prompt: string, fallback = ''): Promise<string> {
+async function value(io: SetupIO, prompt: string, fallback = ''): Promise<string> {
   const answer = await io.ask(`${prompt}${fallback ? ` [回车：${fallback}]` : ''}：`);
   if (answer === null || answer.trim().toLowerCase() === 'q') throw new SetupCancelled();
   return answer.trim() || fallback;
 }
 
-async function pick(io: JudgeSetupIO, prompt: string, labels: string[], fallback = 1): Promise<number> {
+async function pick(io: SetupIO, prompt: string, labels: string[], fallback = 1): Promise<number> {
   io.say('\n' + prompt);
   labels.forEach((label, index) => io.say(`  ${index + 1}. ${label}`));
   while (true) {
@@ -27,7 +33,7 @@ async function pick(io: JudgeSetupIO, prompt: string, labels: string[], fallback
   }
 }
 
-async function pathValue(io: JudgeSetupIO, prompt: string, fallback: string, root: string, mustExist = false): Promise<string | null> {
+async function pathValue(io: SetupIO, prompt: string, fallback: string, root: string, mustExist = false): Promise<string | null> {
   while (true) {
     const input = await value(io, prompt + (mustExist ? '；s 暂时跳过' : ''), fallback);
     if (mustExist && input.toLowerCase() === 's') return null;
@@ -51,19 +57,19 @@ function recordedImage(root: string): string | null {
 }
 
 /** 只收集并补齐本项目环境；确认保存前不写文件、不创建会话或调用模型。 */
-export async function configureProjectEnvironment(io: JudgeSetupIO, options: { root: string; env: NodeJS.ProcessEnv; force?: boolean; discover?: typeof discoverDshModels }): Promise<EnvironmentSetupResult> {
+export async function configureProjectEnvironment(io: SetupIO, options: { root: string; env: NodeJS.ProcessEnv; force?: boolean }): Promise<EnvironmentSetupResult> {
   const snapshot = readProjectEnvironment(options.root, options.env);
   const env = snapshot.effectiveEnv;
   const result = (cancelled = false): EnvironmentSetupResult => ({ env, saved: false, cancelled });
   const missing = missingGroups(env);
   if (!options.force && snapshot.text !== null && missing.length === 0) return result();
-  io.say(`\n环境快速配置：${snapshot.text === null ? '尚未创建本项目 .env' : missing.length ? '尚未完成：' + missing.join('、') : '基础与裁判已配置，可补齐可选目录'}。\n只补缺失或空值，保留已有非空配置。输入 q 取消，确认保存之前不修改文件。`);
+  io.say(`\n环境快速配置：${snapshot.text === null ? '尚未创建本项目 .env' : missing.length ? '尚未完成：' + missing.join('、') : '基础配置已完成，可补齐可选目录'}。\n只补缺失或空值，保留已有非空配置。输入 q 取消，确认保存之前不修改文件。`);
   try {
     if (await pick(io, '现在配置环境吗', ['补齐缺失配置', '暂时跳过，继续启动菜单']) === 2) return result();
     const updates: Record<string, string> = {};
     const merged = () => ({ ...env, ...updates });
     const setMissing = (key: string, input: string) => { if (!present(env[key])) updates[key] = input; };
-    io.say('\n配置 1/3：运行与 Linux 环境。');
+    io.say('\n配置 1/2：运行与 Linux 环境。');
     if (!present(env.BENCH_RUN_TOKEN)) { updates.BENCH_RUN_TOKEN = randomBytes(32).toString('hex'); io.say('将生成本地 API 访问令牌（不显示）。'); }
     if (!present(env.BENCH_SUBMISSIONS_DIR)) setMissing('BENCH_SUBMISSIONS_DIR', (await pathValue(io, '外部作答父目录', join(homedir(), 'Documents', 'BenchAnswers'), options.root))!);
     if (!present(env.BENCH_RUN_DIR)) setMissing('BENCH_RUN_DIR', (await pathValue(io, '运行记录目录', join(options.root, 'data', 'runs'), options.root))!);
@@ -92,7 +98,7 @@ export async function configureProjectEnvironment(io: JudgeSetupIO, options: { r
     }
     setMissing('BENCH_MEASURE_PERFORMANCE', '1');
 
-    io.say('\n配置 2/3：DSH 目录（作答模型和模式随后在启动菜单选择）。');
+    io.say('\n配置 2/2：DSH 目录（作答模型和模式随后在启动菜单选择）。');
     if (!present(env.BENCH_DSH_ROOT) || !present(env.BENCH_DSH_HOME)) {
       if (await pick(io, '使用 DSH 自动做题吗', ['补齐 DSH 目录', '暂时不用 / 稍后配置']) === 1) {
         if (!present(env.BENCH_DSH_ROOT)) {
@@ -116,10 +122,6 @@ export async function configureProjectEnvironment(io: JudgeSetupIO, options: { r
     if (!present(env.BENCH_DSH_REPORT_DIR)) setMissing('BENCH_DSH_REPORT_DIR', (await pathValue(io, 'DSH 报告父目录', join(options.root, 'data', 'experiments'), options.root))!);
     io.say('DSH 作答供应商的密钥仍由 DSH 自己管理，不复制到本项目。');
 
-    io.say('\n配置 3/3：独立裁判。');
-    const judge = await collectJudgeSetup(io, merged(), options.discover === undefined ? {} : { discover: options.discover });
-    if (judge === null) throw new SetupCancelled();
-    Object.assign(updates, judge);
     if (Object.keys(updates).length === 0) { io.say('没有需要补齐的项目，.env 保持不变。'); return result(); }
     io.say(`\n将保存到 ${snapshot.path}：`);
     for (const [key, input] of Object.entries(updates)) io.say(`  ${key}=${key.endsWith('_TOKEN') ? '已填写（隐藏）' : input}`);

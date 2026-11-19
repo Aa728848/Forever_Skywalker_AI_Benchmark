@@ -53,7 +53,7 @@ it('受控启动已认领的空报告目录可直接使用，非空目录仍被�
           envelope: createEnvelope(taskId, workspace), submittedBy: 'scripted-' + row.mode, profile: 'local' });
         const { runId, attemptId } = outcome.submission.attempt;
         const identity = inspectRunSelection(store, [{ runId, attemptId }]);
-        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey };
       },
     });
     expect(report.state).toBe('completed');
@@ -90,7 +90,7 @@ it('独立导出、反转重复顺序，模拟作答经真实验证，并保留�
           envelope: createEnvelope(taskId, workspace), submittedBy: 'scripted-' + row.mode, profile: 'local' });
         const { runId, attemptId } = outcome.submission.attempt;
         const identity = inspectRunSelection(store, [{ runId, attemptId }]);
-        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey };
       },
     });
     expect(report.state).toBe('completed');
@@ -104,24 +104,24 @@ it('独立导出、反转重复顺序，模拟作答经真实验证，并保留�
     for (const row of report.rows) expect(archive.files.some(file => file.path.includes(row.evaluation!.status.attemptId) && file.path.endsWith('score.json'))).toBe(true);
     expect(archive.files.some(file => file.path.startsWith('answers/') && file.path.endsWith('persistent-cache.ts'))).toBe(true);
     const groups = comparisonGroups(report).groups;
-    expect(groups.find(group => group.mode === 'high')).toMatchObject({ planned: 2, completed: 2, passed: 2, functional: 50, quality: null, total: null });
-    expect(groups.find(group => group.mode === 'off')).toMatchObject({ planned: 2, completed: 2, passed: 0, graded: 2, total: null });
-    expect(groups.find(group => group.mode === 'off')!.functional).toBeLessThan(50);
+    expect(groups.find(group => group.mode === 'high')).toMatchObject({ planned: 2, completed: 2, passed: 2, total: 100 });
+    expect(groups.find(group => group.mode === 'off')).toMatchObject({ planned: 2, completed: 2, passed: 0, graded: 2 });
+    expect(groups.find(group => group.mode === 'off')!.total).toBeLessThan(100);
     expect(JSON.parse(readFileSync(join(context.options.outputDirectory, 'experiment.json'), 'utf8')).rows).toHaveLength(4);
     expect(JSON.parse(readFileSync(join(context.options.outputDirectory, 'experiment.json'), 'utf8')).settings.workspacePermission).toBe('workspace-write');
     expect(readFileSync(join(context.options.outputDirectory, 'report.md'), 'utf8')).toContain('工作区权限：workspace-write');
     const drifted = structuredClone(report);
-    drifted.rows[0]!.evaluation!.judgeKey = 'judge-a'; drifted.rows[1]!.evaluation!.judgeKey = 'judge-b';
-    expect(comparisonGroups(drifted).drift).toContain('裁判配置或实际模型不一致');
-    expect(comparisonGroups(drifted).groups.every(group => group.functional === null && group.total === null)).toBe(true);
+    drifted.rows[0]!.evaluation!.environmentKey = 'environment-a'; drifted.rows[1]!.evaluation!.environmentKey = 'environment-b';
+    expect(comparisonGroups(drifted).drift).toContain('执行环境或评分规则不一致');
+    expect(comparisonGroups(drifted).groups.every(group => group.total === null)).toBe(true);
     const missing = structuredClone(report);
     missing.rows[1]!.evaluation = null;
     // 缺一行的分数不再把整组置成待定：只对已有分数的行取平均，并报出覆盖行数。
     // 旧行为会让「48 题里 45 题都有分」整组显示待定，把真实成绩藏起来；
-    // 而把缺失行当 0 参与平均同样是伪造分数，所以必须用 functionalRows 显式交代覆盖率。
+    // 而把缺失行当 0 参与平均同样是伪造分数，所以必须用 totalRows 显式交代覆盖率。
     const missingHigh = comparisonGroups(missing).groups.find(group => group.mode === 'high')!;
-    expect(missingHigh).toMatchObject({ planned: 2, functional: 50, functionalRows: 1 });
-    expect(missingHigh.functionalRows).toBeLessThan(missingHigh.planned);
+    expect(missingHigh).toMatchObject({ planned: 2, total: 100, totalRows: 1 });
+    expect(missingHigh.totalRows).toBeLessThan(missingHigh.planned);
     const presetDrift = structuredClone(report);
     presetDrift.rows[0]!.solver!.presetFingerprint = 'changed';
     expect(comparisonGroups(presetDrift).drift).toContain('DSH standard 预设内容发生变化');
@@ -131,8 +131,8 @@ it('独立导出、反转重复顺序，模拟作答经真实验证，并保留�
       row.mode = 'default'; row.solver!.requestedModel.reasoningEffort = null;
     }
     expect(comparisonGroups(providerDefault).drift).toEqual([]);
-    expect(comparisonGroups(providerDefault).groups.find(group => group.mode === 'default')).toMatchObject({ functional: 50, planned: 2 });
-    expect(comparisonGroups(providerDefault).groups.find(group => group.mode === 'off')!.functional).toBeLessThan(50);
+    expect(comparisonGroups(providerDefault).groups.find(group => group.mode === 'default')).toMatchObject({ total: 100, planned: 2 });
+    expect(comparisonGroups(providerDefault).groups.find(group => group.mode === 'off')!.total).toBeLessThan(100);
     expect(renderComparison(providerDefault)).toContain('default 表示未向 DSH 指定思考等级');
   } finally { context.clean(); }
 }, 30_000);
@@ -148,7 +148,7 @@ it('进度只追加落盘、最多保留最近 500 条，报告与 Markdown 都�
           envelope: createEnvelope(taskId, workspace), submittedBy: 'progress-test', profile: 'local' });
         const { runId, attemptId } = outcome.submission.attempt;
         const identity = inspectRunSelection(store, [{ runId, attemptId }]);
-        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey };
       },
     });
     expect(report.schemaVersion).toBe('0.3.0');
@@ -187,13 +187,13 @@ it('相同思考等级下不同 DSH 预设分别评分，指定模型透传且�
           envelope: createEnvelope(taskId, workspace), submittedBy: 'preset-test-' + row.preset, profile: 'local' });
         const { runId, attemptId } = outcome.submission.attempt;
         const identity = inspectRunSelection(store, [{ runId, attemptId }]);
-        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey };
       },
     });
     const { groups, drift } = comparisonGroups(report);
     expect(report.state).toBe('completed'); expect(drift).toEqual([]); expect(groups).toHaveLength(2);
-    expect(groups.find(group => group.preset === 'ptc')).toMatchObject({ mode: 'high', functional: 50, planned: 1 });
-    expect(groups.find(group => group.preset === 'standard')!.functional).toBeLessThan(50);
+    expect(groups.find(group => group.preset === 'ptc')).toMatchObject({ mode: 'high', total: 100, planned: 1 });
+    expect(groups.find(group => group.preset === 'standard')!.total).toBeLessThan(100);
     expect(report.cleanup.state).toBe('complete');
   } finally { context.clean(); }
 }, 30_000);
@@ -205,8 +205,7 @@ it('续跑只补跑未完成与待定的行，已落定的分数原样保留', a
   // 关键：待定行的 phase 同样是 'done'。若只按 phase 判断「已落定」，
   // 续跑会把它们跳过，待定就永久留在报告里——这正是必须补跑的一类。
   const context = setup();
-  // 本夹具没有裁判，所以 verifySubmission 得到的总分天然是 null。
-  // 续跑测试需要一个「这次能给出判决」的裁判——用 scoring 上的数值总分模拟，
+  // 续跑测试需要稳定的数值总分：用 scoring 上的固定总分模拟，
   // 这样「续跑后不再有待定」才是被验证的事实，而不是夹具的偶然形态。
   const evaluateScored = async (taskId: string, workspace: string, row: { mode: string; sessionId: string }, store: RunStore) => {
     const outcome = await verifySubmission({ store, taskId, candidateDirectory: workspace,
@@ -214,9 +213,8 @@ it('续跑只补跑未完成与待定的行，已落定的分数原样保留', a
     const { runId, attemptId } = outcome.submission.attempt;
     const identity = inspectRunSelection(store, [{ runId, attemptId }]);
     const status = readRunStatus(store, runId, attemptId);
-    status.scoring.quality = 45;
     status.scoring.total = 95;
-    return { status, environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+    return { status, environmentKey: identity.environmentKey };
   };
   try {
     // 第一轮：正常跑完并全部落定（4 条行 = 1 题 × 2 模式 × 2 次）。
@@ -230,7 +228,6 @@ it('续跑只补跑未完成与待定的行，已落定的分数原样保留', a
     //  · 第 2 条     -> phase='done' 但总分为 null（作答完成、评分待定）
     //  · 第 3 条     -> 从未作答
     const pendingRow = first.rows[2]!;
-    pendingRow.evaluation!.status.scoring.quality = null;
     pendingRow.evaluation!.status.scoring.total = null;
     const neverRan = first.rows[3]!;
     neverRan.phase = 'pending'; neverRan.solver = null; neverRan.evaluation = null;
@@ -265,7 +262,7 @@ it('续跑拒绝与既有报告不一致的配置，避免把两套配置的分�
       envelope: createEnvelope(taskId, workspace, { idempotencyKey: row.sessionId }), submittedBy: 'scripted-' + row.mode, profile: 'local' });
     const { runId, attemptId } = outcome.submission.attempt;
     const identity = inspectRunSelection(store, [{ runId, attemptId }]);
-    return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+    return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey };
   };
   try {
     await runDshComparison(context.options, { env: {}, async solve(o) { return solverResult(o); }, evaluate: evaluateOnce });
@@ -299,7 +296,7 @@ it('并行度 N 真的让 N 条作答同时在飞，并缩短墙钟', async () =
               envelope: createEnvelope(taskId, workspace, { idempotencyKey: row.sessionId }), submittedBy: 'scripted-' + row.mode, profile: 'local' });
             const { runId, attemptId } = outcome.submission.attempt;
             const identity = inspectRunSelection(store, [{ runId, attemptId }]);
-            return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+            return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey };
           },
         });
       return { peak, elapsed: Date.now() - started, state: report.state, rows: report.rows.length };
@@ -336,7 +333,7 @@ it('作答未完成（错误/超时）仍按 0 分验证；取消才停止且不
           envelope: createEnvelope(taskId, workspace, { idempotencyKey: row.sessionId }), submittedBy: 'scripted-' + row.mode, profile: 'local' });
         const { runId, attemptId } = outcome.submission.attempt;
         const identity = inspectRunSelection(store, [{ runId, attemptId }]);
-        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey };
       },
     });
     expect(report.state).toBe('cancelled'); expect(calls).toBe(3);
@@ -368,7 +365,7 @@ it('单题作答失败不中止整轮：其余题照常完成，实验不再 fai
             envelope: createEnvelope(taskId, workspace, { idempotencyKey: row.sessionId }), submittedBy: 'scripted-' + row.mode, profile: 'local' });
           const { runId, attemptId } = outcome.submission.attempt;
           const identity = inspectRunSelection(store, [{ runId, attemptId }]);
-          return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+          return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey };
         },
       });
     // 关键：整轮仍然完成，不是 failed；且没有留下未作答的行。
@@ -416,7 +413,7 @@ it('最后一次评分返回时已取消，保留分数但不能把实验误标�
         const { runId, attemptId } = outcome.submission.attempt;
         const identity = inspectRunSelection(store, [{ runId, attemptId }]);
         if (row.mode === 'high') controller.abort();
-        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey };
       },
     });
     expect(report.state).toBe('cancelled');
@@ -449,7 +446,7 @@ it('作答阻塞期间持续落盘心跳，收尾后心跳清空——让"还在
           envelope: createEnvelope(taskId, workspace), submittedBy: 'heartbeat-test', profile: 'local' });
         const { runId, attemptId } = outcome.submission.attempt;
         const identity = inspectRunSelection(store, [{ runId, attemptId }]);
-        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey };
       },
     });
     // 每条作答在飞的整段时间里，每次读盘都必须看到心跳，否则页面那 20 分钟毫无变化。
@@ -507,7 +504,7 @@ it('阶段变化回调 onPhase：在跑与已结束都能被面板分辨', async
           envelope: createEnvelope(taskId, workspace), submittedBy: 'phase-test', profile: 'local' });
         const { runId, attemptId } = outcome.submission.attempt;
         const identity = inspectRunSelection(store, [{ runId, attemptId }]);
-        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey };
       },
       onPhase: (row, phase) => { phases.push(row.taskId + ' · ' + row.mode + ' · 第' + row.repetition + '次：' + phase); },
     });

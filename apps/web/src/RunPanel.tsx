@@ -96,11 +96,9 @@ export function RunPanel({ tasks = [] }: { tasks?: { id: string; status: string 
         <article className="detail report-detail">
           <div className="detail-top"><h2>{status?.taskId} · 执行报告</h2><span className="pill">{status && modeLabels[status.scoring.mode]}</span></div>
           <div className="score-hero"><strong>{scoreText(status?.scoring.total ?? null)}<small> /100</small></strong><span>{status?.classification ?? '尚未完成验证'}</span></div>
-          <div className="score-pair"><div>可用验证 <b>{scoreText(status?.scoring.functional ?? null)} /50</b></div><div>代码质量 <b>{scoreText(status?.scoring.quality ?? null)} /50</b></div></div>
           <p>{status?.scoring.reason}</p>
           <p>隔离：{detail.execution?.isolation === 'container' ? 'Linux 容器' : '无容器隔离'} · 题目版本 {status?.taskVersion}</p>
           <div className="report-actions"><a className="secondary" href={`${path}/report`} download>下载 Markdown 报告</a><a className="secondary" href={`${path}/detail`} download>下载 JSON 与事件</a></div>
-          <h3>代码质量分项</h3>{Object.entries({ simplicity: '简洁度', maintainability: '人工可维护性', decoupling: '解耦性' } as const).map(([key, label]) => <div className="metric" key={key}><span>{label}</span><b>{scoreText(detail.score?.dimensions[key as keyof NonNullable<RunDetail['score']>['dimensions']] ?? null)} /100</b></div>)}
           <h3>检查结果</h3><div className="checks-table"><table><thead><tr><th>检查</th><th>状态</th><th>关键项</th></tr></thead><tbody>{detail.execution?.checks.map(check => <tr key={check.id}><td>{check.id}</td><td>{check.status}</td><td>{check.critical ? '是' : '否'}</td></tr>)}</tbody></table></div>
           <h3>执行时间线</h3><ol className="timeline">{detail.events.map(event => <li key={event.id}><b>{event.seq}. {event.type}</b><time>{new Date(event.at).toLocaleString('zh-CN')}</time><span>{event.actor}</span></li>)}</ol>
           <h3>可复核证据</h3>{status?.artifacts.map(artifact => <div className="evidence" key={artifact.id}><a href={`${path}/artifacts/${encodeURIComponent(artifact.id)}`} download>{artifact.id} <ArrowUpRight size={13} aria-hidden="true" style={{ display: 'inline', verticalAlign: '-2px' }} /></a><p>{artifact.bytes} 字节 · SHA-256 {artifact.sha256.slice(0, 16)}…</p></div>)}

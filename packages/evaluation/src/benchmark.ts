@@ -4,10 +4,10 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { scoreBenchmark, type BenchmarkPolicy, type BenchmarkSamples } from '@fsa/core';
 import { createEnvelope, createRunStore } from '@fsa/runs';
-import { executeBenchmarkWorkload, verifySubmission, type QualityProvider } from '@fsa/executor';
+import { executeBenchmarkWorkload, verifySubmission, type EvidenceProvider } from '@fsa/executor';
 import { applyReferencePatch, exportWorkspace, repositoryRoot } from '@fsa/tasks';
 
-type Context = Parameters<QualityProvider>[0];
+type Context = Parameters<EvidenceProvider>[0];
 
 /** 同一环境交替测量整套受控验证成本；含启动与检查开销，报告不冒称纯函数微基准。 */
 export async function measureVerificationCost(context: Context) {

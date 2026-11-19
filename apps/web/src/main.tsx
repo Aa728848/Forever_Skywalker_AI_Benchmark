@@ -24,7 +24,7 @@ const navigation: ReadonlyArray<{ id: Tab; label: string; icon: typeof LayoutGri
   { id: 'runs', label: '提交与记录', icon: ListChecks, heading: '每一次作答，都留下证据。', lead: '冻结候选快照，受控执行公开与隐藏检查，按结果给出可用验证分。' },
   { id: 'experiments', label: '报告中心', icon: FileText, heading: '每一项结论，都有据可查。', lead: '自动测评落盘的实验报告：逐条作答、标准通过情况、证据产物。' },
   { id: 'launch', label: '发起测评', icon: Play, heading: '发起一次可复核的自动测评。', lead: '选择题目、预设与思考等级，由受控 supervisor 托管整轮作答。' },
-  { id: 'config', label: '配置', icon: Settings, heading: '每一次运行，都按你的配置。', lead: '运行档案、裁判模型与访问令牌。保存后即时生效，不需重启。' },
+  { id: 'config', label: '配置', icon: Settings, heading: '每一次运行，都按你的配置。', lead: '运行档案、作答模型与访问令牌。保存后即时生效，不需重启。' },
 ];
 
 function App() {
@@ -98,7 +98,7 @@ function App() {
 
         {tab === 'catalog' && !loading && <div className="notice">
           <b>{packaged} / {tasks.length} 题目包已验证</b>
-          <span>难度按实测通过率分层，尚未经真实模型校准。缺少客观或评审证据时总分保持待定。</span>
+          <span>难度按实测通过率分层，尚未经真实模型校准。成绩只来自受控执行，满分 100。</span>
         </div>}
 
         {error && <div className="error" role="alert">{error} <button className="link" onClick={() => setReload(value => value + 1)}>重新加载</button></div>}
@@ -106,9 +106,9 @@ function App() {
         {tab === 'catalog' && !loading && <section className="stats" aria-label="题库概况">
           {[
             [String(tasks.length), '设计题目', '来自 7 个真实项目'],
-            [String(coreCount), '核心题目', '12 个能力域各一道深度题'],
+            [String(coreCount), '核心题目', '覆盖 12 个能力域'],
             [String(integrationCount), '原仓库集成题', '独立报告 · 固定源码版本'],
-            ['50 / 50', '评分比例', '可用验证 / 代码质量'],
+            ['100', '满分', '只来自受控执行的可用验证'],
           ].map(([value, label, caption]) => <article key={label}>
             <span>{label}</span><strong>{value}</strong><small>{caption}</small>
           </article>)}

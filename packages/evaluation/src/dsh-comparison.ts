@@ -6,7 +6,7 @@ import type { RunStatus } from '@fsa/contracts';
 import { readRunStatus, verifySubmission } from '@fsa/executor';
 import { createEnvelope, createRunStore, digestTree, type RunStore } from '@fsa/runs';
 import { exportWorkspace } from '@fsa/tasks';
-import { createQualityProvider } from './index.ts';
+import { createEvidenceProvider } from './index.ts';
 import { DshCleanupError, resolveDshWorkspacePermission, runDsh, type DshEvent, type DshPreset, type DshRunOptions, type DshRunResult, type DshWorkspacePermission } from './dsh.ts';
 import { inspectRunSelection, summarizeRuns } from './suite.ts';
 import { archiveComparisonEvidence, cleanupComparisonScratch, createComparisonScratch, restoreComparisonEvidence } from './comparison-artifacts.ts';
@@ -42,12 +42,11 @@ export interface DshComparisonOptions {
   /**
    * 同时推进的作答数（默认 1 = 既有串行行为）。
    *
-   * 为什么值得开：一次 55 题实测里，作答只占 46%（120 分钟），其余 54% 是容器验证与
-   * 两轮裁判会话；而主循环是逐个 row 串到底的，于是两者都不重叠。3 路可让作答、
-   * 容器验证与裁判同时发生。
+   * 为什么值得开：主循环逐个 row 串到底时，作答与容器验证不会重叠；多路并行让一题作答时
+   * 另一题的容器验证同时进行。
    *
    * 隔离前提（都已成立，不因并行而改变）：每题一个独立 workspace、一个唯一容器名
-   * （fsa-<uuid>）、一个独立 DSH 会话、一个独立裁判实例（每题新建）。
+   * （fsa-<uuid>）、一个独立 DSH 会话。
    * 唯一需要额外处理的是共享的报告落盘与停止语义，见下方 persist/stop 的处理。
    */
   concurrency?: number;
@@ -56,7 +55,6 @@ export interface DshComparisonOptions {
 export interface ComparisonEvaluation {
   status: RunStatus;
   environmentKey: string | null;
-  judgeKey: string | null;
 }
 
 /**
@@ -392,13 +390,11 @@ export function validateComparison(options: DshComparisonOptions): void {
   if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 16) throw new Error('并行度须为 1–16 的整数。');
 }
 
-/** 缺测不补零，也不只挑完成作答计算均分。不同实际环境或裁判不合并。 */
+/** 缺测不补零，也不只挑完成作答计算均分。不同实际环境或评分规则不合并。 */
 export function comparisonGroups(report: DshComparisonReport) {
   const drift: string[] = [];
-  for (const key of ['environmentKey', 'judgeKey'] as const) {
-    const identities = new Set(report.rows.map(row => row.evaluation?.[key]).filter(value => value !== null && value !== undefined));
-    if (identities.size > 1) drift.push(key === 'judgeKey' ? '裁判配置或实际模型不一致' : '执行环境不一致');
-  }
+  const identities = new Set(report.rows.map(row => row.evaluation?.environmentKey).filter(value => value !== null && value !== undefined));
+  if (identities.size > 1) drift.push('执行环境或评分规则不一致');
   const versions = new Set(report.rows.flatMap(row => row.solver ? [row.solver.dshVersion] : []));
   const models = new Set(report.rows.flatMap(row => row.solver?.responseModels ?? []));
   if (versions.size > 1) drift.push('DSH 版本不一致');
@@ -415,25 +411,22 @@ export function comparisonGroups(report: DshComparisonReport) {
       /**
        * 均分只统计**真正取到该分**的行，并把计入行数一并报出去。
        *
-       * 旧实现只要有一行为 null 就把整组置成「待定」：miniMax 那轮 48 道核心题里 45 道都有分数，
-       * 却因为 3 行评审证据缺失而整组显示待定——把 94% 的真实成绩藏了起来。
-       * 反过来把缺失行当 0 参与平均同样不行（那是伪造分数）。
-       * 因此：只对已有分数取平均 + 显式给出计入行数，让读者一眼看到覆盖率。
-       * drift 非空时仍然拒绝合并——不同环境或裁判的分数不能混成一个均值。
+       * 只要有一行为 null 就把整组置成「待定」会藏起已取得的真实成绩；把缺失行当 0 参与平均
+       * 同样不行（那是伪造分数）。因此只对已有分数取平均，并显式给出计入行数。
+       * drift 非空时仍然拒绝合并——不同环境或评分规则的分数不能混成一个均值。
        */
-      const average = (dimension: 'functional' | 'quality' | 'total') => {
+      const average = (dimension: 'total') => {
         const values = rows.map(row => row.evaluation?.status.scoring[dimension] ?? null);
         const scored = values.filter((value): value is number => value !== null);
         if (drift.length > 0 || scored.length === 0) return null;
         return Math.round(scored.reduce((sum, value) => sum + value, 0) / scored.length * 100) / 100;
       };
-      const scoreCount = (dimension: 'functional' | 'quality' | 'total') =>
+      const scoreCount = (dimension: 'total') =>
         rows.filter(row => (row.evaluation?.status.scoring[dimension] ?? null) !== null).length;
       return [{ preset, mode, track, planned: rows.length, completed: rows.filter(row => row.solver?.finishReason === 'completed').length,
         graded: rows.filter(row => row.evaluation !== null).length,
         passed: rows.filter(row => row.evaluation?.status.classification === 'passed').length,
-        functional: average('functional'), quality: average('quality'), total: average('total'),
-        functionalRows: scoreCount('functional'), qualityRows: scoreCount('quality'), totalRows: scoreCount('total') }];
+        total: average('total'), totalRows: scoreCount('total') }];
     }))),
   };
 }
@@ -450,27 +443,15 @@ export function renderComparison(report: DshComparisonReport): string {
     `每题 ${report.settings.repeats} 次；每次限时 ${report.settings.timeoutMs / 60_000} 分钟；每次模型请求输出上限 ${report.settings.maxTokens} Token（不是整题总预算）。`, '',
     ...report.settings.modes.includes('default') ? ['default 表示未向 DSH 指定思考等级，沿用供应商/模型配置；不等同于 off，也不代表已测得实际思考深度。', ''] : [],
     '以下为所选题目的试评均分，核心题与来源集成题的分级汇总另存；缺测不补分。', '',
-    '| 赛道 | DSH 预设 | 思考等级 | 完成/计划 | 已评分 | 验证通过 | 可用均分 /50 | 质量均分 /50 | 总均分 /100 | 计入均分行数 |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| 赛道 | DSH 预设 | 思考等级 | 完成/计划 | 已评分 | 验证通过 | 均分 /100 | 计入均分行数 |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
     // 均分只统计有分数的行：必须同时给出「计入行数/总行数」，否则读者会把部分覆盖误当成全量。
     ...groups.map(group => {
-      const coverage = `总分 ${group.totalRows}/${group.planned} · 质量 ${group.qualityRows}/${group.planned}`;
-      return `| ${group.track === 'core' ? '核心题' : '来源集成题'} | ${group.preset} | ${group.mode} | ${group.completed}/${group.planned} | ${group.graded} | ${group.passed} | ${number(group.functional)} | ${number(group.quality)} | ${number(group.total)} | ${coverage} |`;
+      return `| ${group.track === 'core' ? '核心题' : '来源集成题'} | ${group.preset} | ${group.mode} | ${group.completed}/${group.planned} | ${group.graded} | ${group.passed} | ${number(group.total)} | ${group.totalRows}/${group.planned} |`;
     }), '',
     ...drift.map(issue => `对比无效：${issue}，已停止合并分数。`),
     ...report.issues.map(issue => `记录：${cell(issue)}`),
-    ...report.rows.flatMap(row => {
-      const status = row.evaluation?.status;
-      if (status === undefined) return [];
-      const refs = status.evidenceRefs.filter(ref => ref === 'review-error' || /^review-round-.+-error$/.test(ref));
-      if (refs.length === 0) return [];
-      const kept = status.evidenceRefs.filter(ref => /^review-round-\d+$/.test(ref));
-      // 失败轮次与「有效轮次」必须同时说明：读者要能判断这份分数是几轮得出的。
-      const used = kept.length > 0
-        ? `本行质量分由 ${kept.map(ref => cell(ref)).join('、')} 的有效判决得出（共 ${kept.length} 轮）。`
-        : '本行没有任何有效判决轮次，质量分与总分确实无法给出。';
-      return [`待定原因：${row.taskId} 保留了未通过的评审轮次；失败轮的原始响应与字段路径见 ${refs.map(ref => cell(ref)).join('、')}（在 evidence.json.gz 内）。${used}`];
-    }), '',
+    '',
     '| 题目 | DSH 预设 | 思考等级 | 次数 | 作答结束原因 | 验证 | 作答秒数 | 分数 /100 | 运行/尝试 |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...report.rows.map(row => `| ${row.taskId} ${row.taskVersion} | ${row.preset} | ${row.mode} | ${row.repetition} | ${cell(row.error ?? row.solver?.finishReason ?? row.phase)} | ${row.evaluation?.status.classification ?? '未评分'} | ${row.solver ? (row.solver.durationMs / 1000).toFixed(1) : '—'} | ${number(row.evaluation?.status.scoring.total ?? null)} | ${row.evaluation ? `${row.evaluation.status.runId}/${row.evaluation.status.attemptId}` : '—'} |`), '',
@@ -568,14 +549,10 @@ export async function runDshComparison(options: DshComparisonOptions, services: 
   const restoredEvidence = resumed === null ? null : restoreComparisonEvidence(scratch, options.outputDirectory);
   const store = createRunStore(join(scratch.directory, 'evidence', 'runs'));
   const env = { ...(services.env ?? process.env) };
-  // 裁判会话与作答会话一样会并发启动，因此 initialize 超时按同一规则放大。
-  env.BENCH_JUDGE_DSH_INITIALIZE_TIMEOUT_MS = String(dshInitializeTimeoutMs(options.concurrency ?? 1));
   // 包含 CLI/向导已解析的覆盖值，保证作答与评分采用同一条非模型配置链。
   Object.assign(env, { BENCH_DSH_ROOT: options.dshRoot, BENCH_DSH_HOME: options.dshHome,
     BENCH_DSH_PROFILE: options.profile, BENCH_DSH_WORKSPACE_PERMISSION: options.workspacePermission });
-  let judgeCleanupError: DshCleanupError | undefined;
-  const qualityProvider = createQualityProvider({ env, measurePerformance: options.measurePerformance,
-    onJudgeCleanupError(error) { judgeCleanupError = error; } });
+  const evidenceProvider = createEvidenceProvider({ env, measurePerformance: options.measurePerformance });
   /**
    * 续跑时继承既有报告：保留 id、开始时间、已完成的行与全部进度，
    * 只把「未完成」的行重置为 pending 让它们重新排队。
@@ -678,11 +655,11 @@ export async function runDshComparison(options: DshComparisonOptions, services: 
     const envelope = createEnvelope(taskId, workspace, { idempotencyKey: row.sessionId, reason: 'agent-completed' });
     const outcome = await verifySubmission({ store, taskId, envelope, candidateDirectory: workspace,
       submittedBy: `dsh:${options.provider}:${options.model}:${row.preset}:${row.mode}:r${row.repetition}`, profile: 'linux-container',
-      image: options.image, imageDigest: options.imageDigest, qualityProvider,
+      image: options.image, imageDigest: options.imageDigest, evidenceProvider,
       ...(services.signal ? { signal: services.signal } : {}) });
     const { runId, attemptId } = outcome.submission.attempt;
     const identity = inspectRunSelection(store, [{ runId, attemptId }]);
-    return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+    return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey };
   });
   /**
    * 停止派发：串行时一个 break 就够，并行时只能用标记让「还没开始的」行不再开始，
@@ -771,7 +748,6 @@ export async function runDshComparison(options: DshComparisonOptions, services: 
       stopHeartbeat = startHeartbeat(row);
       row.evaluation = await evaluate(row.taskId, workspace, row, store);
       stopHeartbeat(); stopHeartbeat = null;
-      if (judgeCleanupError) throw judgeCleanupError;
       row.phase = 'done';
       services.onPhase?.(row, 'done');
       if (services.signal?.aborted) { requestStop('cancelled'); return; }

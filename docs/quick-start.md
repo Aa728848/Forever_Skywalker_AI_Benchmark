@@ -10,12 +10,11 @@ pnpm start
 
 按编号选择，回车采用默认值，多选用逗号分隔，输入 `q` 或按 Ctrl+C 退出。向导提供：
 
-如果没有 `.env`，或者基础环境/裁判尚未配置，向导会先询问是否补齐：
+如果没有 `.env`，或者基础环境尚未配置，向导会先询问是否补齐：
 
 - 运行环境：生成本地API访问令牌，选择外部作答与运行记录目录、Linux或本机预览；已有 `data/container/runtime.json` 固定镜像记录会复用，镜像本体仍在预检时核对。没有镜像可暂时跳过，之后运行 `pnpm container:build`。
 - DSH目录：选择项目、配置和报告目录。作答供应商的密钥继续由DSH管理；作答模型与模式在后续菜单选择。
 - DSH工作区权限：选择只读、工作区可写（默认，限制在当前题目目录）或完整访问。评测建议使用“工作区可写”；权限会写入本次实验记录，便于比较复现。
-- 独立 DSH 评分 Agent：填写独立供应商、模型 ID、思考等级和预算；root/home/profile/工作区权限沿用上方 DSH 配置，不另填 API 密钥。DSH home 自己管理供应商凭据。仅做本地参数校验，不发模型请求。也可以暂时跳过裁判，完整总分仍待定。
 
 最后核对将补齐的字段，密钥只显示“已填写”。确认后保存到本项目 `.env`，本次启动和后续子进程立即使用新值。已有非空值、注释和其他字段保留；系统中非空的同名环境变量优先。中途取消或放弃保存不会写入本次输入。主菜单还可以选择 **“补齐 .env 环境配置”**。
 
@@ -23,16 +22,16 @@ pnpm start
 
 1. 用 DSH 自动做题：依次选择供应商与模型、标准/PTC/极简/创造模式、思考等级、题目、重复次数、每次限时、输出Token上限、性能测量和报告目录。
 2. 导出一道题：默认放在评测仓库外的 `Documents\BenchAnswers`，交给其他编程AI工具完成。
-3. 提交已完成的作答：选择题目、作答目录和标识，使用Linux验证及已配置裁判评分。
+3. 提交已完成的作答：选择题目、作答目录和标识，在 Linux 容器内受控验证并评分。
 4. 启动网页/API，或检查Linux容器环境。
 
 DSH模型列表从本地已安装适配器和配置读取，不向供应商探测或调用模型；供应商与模型ID联合选择。列表不代表认证已经验证。读取不到或额外插件路由未列出时，可手工填写ID。思考等级优先使用该模型声明的选项；没有声明时默认 `default`，也可手工填写自己确认受支持的等级。
 
-最后会显示完整计划、作答总次数、裁判状态与可复制命令。默认“仅检查配置”，选择“开始测评”才会实际调用模型。同一页可以重新选择参数。选择仅预检后不会自动转为正式作答。
+最后会显示完整计划、作答总次数与可复制命令。默认“仅检查配置”，选择“开始测评”才会实际调用模型。同一页可以重新选择参数。选择仅预检后不会自动转为正式作答。
 
-测评菜单中的模型、模式等选择只作用于本次；环境配置仅在单独确认后补齐 `.env`，原DSH配置不改动。评分 Agent 从本项目 `.env` 的 `BENCH_JUDGE_DSH_*` 读取；没有配置时完整质量分和总分待定。Linux评分前打开Docker Desktop。下面保留直接命令用法，便于脚本化使用。
+测评菜单中的模型、模式等选择只作用于本次；环境配置仅在单独确认后补齐 `.env`，原DSH配置不改动。成绩只来自受控验证，满分 100，不调用任何模型（见 [评分标准](scoring.md)）。Linux评分前打开Docker Desktop。下面保留直接命令用法，便于脚本化使用。
 
-评分模型（裁判）可以在启动菜单选择“设置裁判模型”，也可以随时运行 `pnpm bench judge-setup`：它读取本地 DSH 目录，列出供应商、模型和该模型声明的思考等级，确认后写回 `.env`；不调用模型。环境补齐向导只补缺失/空值，改已有值请用这条命令。
+环境补齐向导只补缺失/空值；改已有值请直接编辑 `.env` 或在网页「配置」页签修改。
 
 下面所有 `pnpm` 命令都在 Windows PowerShell 中输入，工作目录是本评测项目，不是在 DSH 聊天框中输入。
 
@@ -127,17 +126,7 @@ pnpm task:export --all "C:\Users\A\Documents\BenchAnswers\batch-all"
 pnpm bench submit CACHE-04 "C:\Users\A\Documents\BenchAnswers\cache-r1" --key other-agent-cache-r1 --profile linux-container --measure
 ```
 
-如果需要把某次作答交给外部评分 Agent，可先导出脱敏评审材料：
-
-```powershell
-pnpm bench review-export <runId> <attemptId> --output "C:\Users\A\Documents\BenchAnswers\review-cache-r1"
-```
-
-目录中会生成 `review-request.json` 与说明文件。评分 Agent 返回 `ReviewVerdict` 后，请包装为 `{"reviewer":"agent-id","reason":"独立评分","verdict":<ReviewVerdict>}` 文件，再用 `bench review <runId> <attemptId> --human <JSON文件>` 写回该次作答；材料包不包含隐藏检查、参考补丁或 API 令牌。
-
-这种方式同样不需要 DSH，也不要求网页先启动。当前内置的自动做题连接是 DSH；仅填一个普通聊天模型 API，还缺少负责读写文件和运行命令的编程 Agent。裁判模型负责评审最终代码，不负责替被测模型做题。
-
-如果要交给外部评分 Agent，平台应先导出冻结作答的评审材料，再由 Agent 返回符合协议的 JSON；Agent 不能直接修改分数。当前 `bench review` 会使用已配置的独立裁判，质量材料不足或响应无效时质量分继续显示“待定”。
+这种方式同样不需要 DSH，也不要求网页先启动。当前内置的自动做题连接是 DSH；仅填一个普通聊天模型 API，还缺少负责读写文件和运行命令的编程 Agent。
 
 手工提交的记录保存在运行目录中。想看题库和这些记录时，再运行：
 
@@ -154,7 +143,7 @@ pnpm dev
 - **提交与记录**：上半是冻结快照的执行、评分、事件时间线、逐项检查结果与可复核证据，并可勾选多次作答做**四级汇总**（核心加权总分）；下半是**提交外部作答**表单——候选来自 `BENCH_SUBMISSIONS_DIR`（默认 `C:\Users\A\Documents\BenchAnswers`）下的子目录，提交复用既有的冻结与可用验证链路，提交完直接在同一页看它的执行明细。
 - **报告中心**：只读列出 `BENCH_DSH_REPORT_DIR`（默认 `data\experiments`）下一层的实验报告，展开逐条作答的阶段、阶段统计、进度日志与清理状态，并下载 `report.md`、`experiment.json`、`evidence.json.gz`。进行中的实验每 5 秒自动刷新。**损坏的报告仍然列出**并写明原因，不会被静默隐藏；`launch.log` 按钮保留但明确提示本阶段不产出该产物。
 
-- **配置**：分「作答 / 裁判 / 目录与预算」三组修改 `.env`。保存分两步——先看待写清单，确认后才写入；密钥字段只显示「已填写」，值不会回显。**保存后当前进程立即按新值工作，不需要重启 API。** 只读项（`BENCH_RUN_DIR`、`BENCH_DSH_ROOT/HOME/PROFILE`、`BENCH_IMAGE`、`BENCH_IMAGE_DIGEST`、`BENCH_PROFILE`）会在页面上标注原因，写入请求也会真的被拒绝；这些请用 CLI 或环境变量修改后重启服务。
+- **配置**：分「作答 / 目录与预算」等分组修改 `.env`。保存分两步——先看待写清单，确认后才写入；密钥字段只显示「已填写」，值不会回显。**保存后当前进程立即按新值工作，不需要重启 API。** 只读项（`BENCH_RUN_DIR`、`BENCH_DSH_ROOT/HOME/PROFILE`、`BENCH_IMAGE`、`BENCH_IMAGE_DIGEST`、`BENCH_PROFILE`）会在页面上标注原因，写入请求也会真的被拒绝；这些请用 CLI 或环境变量修改后重启服务。
 - **发起测评**：选题目范围、供应商/模型、DSH 预设、思考等级、重复次数、限时与输出上限，页面显示**计划总作答次数**。默认按钮是**「仅预检」**（等价于 `--check`，不启动 DSH、不调用模型）；**「发起真实作答…」需要二次确认**，确认框会再次显示总作答次数并提示会消耗真实额度。发起后由受控 supervisor 持有实验子进程：页面显示进程判定、心跳与租约与退出事实，只有服务端说「进行中」才轮询；取消由 supervisor 代理执行，无法确认终止时会如实报「残留未知」而不是谎报干净。启动记录同时显示**实验自身的结论** `merged.reportOutcome`（取自 `experiment.json`，与进程结论并列、互不顶替）：跑完但有行未通过显示**「已完成（有未通过行）」**，退出码 1 是「有题没做对」的 CI 语义，不再显示成「失败」；`experiment.json` 为 `failed` 仍是失败；仅预检没有实验结论就如实说「未登记」。**残留**只在落定后下结论：运行中不判残留（中性描述「运行中，子进程树 N 个存活进程」，子进程在场属正常状态），已落定且 supervisor 核对过后代才显示「已确认无残留」，其余如实说「残留未知」。**清理这条记录**（归档）只拒绝「仍在运行」与「发现可证明归属的存活进程」两种情形，按钮旁直接写明能不能用及原因；状态未知的记录可以归档，文件移入启动记录根下的 `.trash`、不删除、可手动移回。外部作答提交已移到**提交与记录**页签（它提交后要看的正是那页的记录列表）。
 
 ## 模型 ID 和供应商怎么填写
@@ -223,7 +212,7 @@ dsh plugin --profile sdk add file:C:/Users/A/Documents/ChatGPT/dsh-chatgpt-subsc
 
 凭据只从 `%USERPROFILE%\.dsh\.credentials.yaml` 的 refs 里按 `apiKeyEnv` 解析，补丁层不复制密钥。
 
-本项目仍会**读取** `data\provider-profiles.json`（若你手工写过）：作答与裁判会话启动时由 `preparePreset()` 把它作为 `--patch` 顺序里**最后**的一层注入（因此与两层补丁同名时以项目档案为准），模型目录也列出它。网页**供应商**页签已于 2026-09-29 删除，因此**新增**供应商要么在 DSH 设置 → 模型里直接加（会写进该 profile 的补丁层），要么手工维护该 JSON 文件。
+本项目仍会**读取** `data\provider-profiles.json`（若你手工写过）：作答会话启动时由 `preparePreset()` 把它作为 `--patch` 顺序里**最后**的一层注入（因此与两层补丁同名时以项目档案为准），模型目录也列出它。网页**供应商**页签已于 2026-09-29 删除，因此**新增**供应商要么在 DSH 设置 → 模型里直接加（会写进该 profile 的补丁层），要么手工维护该 JSON 文件。
 
 这样做只影响 `sdk` profile：`web` profile 的清单、`node_modules` 与入口行都不变，网页界面照常使用。装完后 `pnpm start` 的供应商列表里会出现 `codex-chatgpt`（模型 `gpt-6-astra`，思考等级 `low/medium/high/xhigh/max`）。插件是否需要登录、额度是否足够，由 DSH 在运行时判断；模型目录本身不验证这些。
 
@@ -245,6 +234,6 @@ BENCH_DSH_PRESETS=standard
 BENCH_DSH_REASONING_EFFORT=high
 ```
 
-之后只需 `pnpm dsh:compare`。命令行指定的值优先。评分 Agent 另用 `BENCH_JUDGE_DSH_*` 配置，测试不同 DSH 模式时保持裁判一致；缺少裁判证据时完整总分仍待定。
+之后只需 `pnpm dsh:compare`。命令行指定的值优先。
 
-更多参数见 [DSH 自动比较](dsh-comparison.md)、[裁判配置](judge-providers.md) 与 [Linux 环境](container-setup.md)。DSH 的界面和供应商字段已对照本地 `deepseek-harness/docs/user/guide/providers.zh.md` 与模型选择器源码核对。
+更多参数见 [DSH 自动比较](dsh-comparison.md) 与 [Linux 环境](container-setup.md)。DSH 的界面和供应商字段已对照本地 `deepseek-harness/docs/user/guide/providers.zh.md` 与模型选择器源码核对。

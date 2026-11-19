@@ -20,16 +20,16 @@ function solver(finishReason: string | null, durationMs: number | null) {
 }
 
 function evaluation(classification: string | null, runId: string | null, attemptId: string | null, total: number | null, reason?: string) {
-  return { environmentKey: 'e2e-environment-key', judgeKey: null, status: { classification, runId, attemptId, evidenceRefs: [],
-    scoring: { functional: null, quality: null, total, ...reason === undefined ? {} : { reason } } } };
+  return { environmentKey: 'e2e-environment-key', status: { classification, runId, attemptId, evidenceRefs: [],
+    scoring: { functional: null, total, ...reason === undefined ? {} : { reason } } } };
 }
 
 const rows = [
   { taskId: 'CACHE-04', taskVersion: '0.3.0', preset: 'standard', mode: 'off', repetition: 1, sessionId: 'e2e-session-1', phase: 'done', solver: solver('completed', 12340), evaluation: evaluation('passed', 'run-e2e-1', 'attempt-e2e-1', 100), error: null },
   // 第 2 条：作答已完成（phase=done、验证结论 passed）但总分待定——它不是「未完成」，
-  // 只是独立评审没通过协议校验（与 exp-2026-09-27T05-09-39-576Z-0c9ca2df 里的 LSP-02 同形）。
+  // 只是没有取得数值总分（例如验证遇到基础设施故障）。
   { taskId: 'CACHE-04', taskVersion: '0.3.0', preset: 'standard', mode: 'high', repetition: 1, sessionId: 'e2e-session-2', phase: 'done', solver: solver('completed', 22100),
-    evaluation: evaluation('passed', 'run-e2e-2', 'attempt-e2e-2', null, '独立评审未通过协议校验，质量分与总分待定。'), error: null },
+    evaluation: evaluation('passed', 'run-e2e-2', 'attempt-e2e-2', null, '验证遇到基础设施故障，总分待定。'), error: null },
   { taskId: 'CACHE-04', taskVersion: '0.3.0', preset: 'ptc', mode: 'off', repetition: 1, sessionId: 'e2e-session-3', phase: 'grading', solver: solver('completed', 5000), evaluation: null, error: null },
   { taskId: 'CACHE-04', taskVersion: '0.3.0', preset: 'ptc', mode: 'high', repetition: 1, sessionId: 'e2e-session-4', phase: 'solver-stopped', solver: solver('timeout', 900000), evaluation: null, error: null },
   { taskId: 'CACHE-04', taskVersion: '0.3.0', preset: 'minimal', mode: 'off', repetition: 1, sessionId: 'e2e-session-5', phase: 'pending', solver: null, evaluation: null, error: null },
@@ -137,14 +137,14 @@ test('报告中心列出实验、展开行级阶段与进度，下载四个产�
 
   /**
    * 行级状态必须把「跑完了」与「分数待定」分开说。
-   * 夹具第 2 条是 phase=done 且 total=null：它已经跑完，只是质量分待定。
+   * 夹具第 2 条是 phase=done 且 total=null：它已经跑完，只是总分待定。
    * 若把它与真的没跑完的行合并成一句「未完成」，一份 state=completed 的报告就会
    * 看起来还有没跑完的行——这正是要修的问题。
    */
   const rowStates = page.locator('.rows-table tbody tr td:nth-child(6)');
   await expect(rowStates).toHaveCount(5);
   await expect(rowStates.nth(0)).toHaveText('作答完成 · 分数已出');
-  await expect(rowStates.nth(1)).toHaveText('作答完成 · 质量分待定');
+  await expect(rowStates.nth(1)).toHaveText('作答完成 · 总分待定');
   await expect(rowStates.nth(2)).toHaveText('还没跑完（验证评分中）');
   await expect(rowStates.nth(3)).toHaveText('还没跑完（作答中止）');
   await expect(rowStates.nth(4)).toHaveText('还没跑完（待作答）');
@@ -153,7 +153,7 @@ test('报告中心列出实验、展开行级阶段与进度，下载四个产�
   const pendingRow = page.locator('.rows-table tbody tr').nth(1);
   await expect(pendingRow).toContainText('待定');
   await expect(pendingRow).toContainText('作答已完成（验证结论 passed），却没有数值总分');
-  await expect(pendingRow).toContainText('质量证据不完整');
+  await expect(pendingRow).toContainText('基础设施故障');
   await expect(pendingRow).toContainText('evidence.json.gz');
   await expect(page.locator('.rows-table tbody')).not.toContainText('未完成');
 
@@ -268,8 +268,8 @@ test('报告中心列出实验、展开行级阶段与进度，下载四个产�
  * 「报告已完成，却仍说有未完成的行」的回归。
  *
  * 现场：exp-2026-09-27T05-09-39-576Z-0c9ca2df 的 phaseCounts 是 done=55、planned=55、
- * 其余阶段全 0、state=completed；但 LSP-02 的 phase=done 且 total=null（独立评审未通过
- * 协议校验）。旧的 needsRerun = (phase !== 'done' || total === null) 把它与真的没跑完的行
+ * 其余阶段全 0、state=completed；但 LSP-02 的 phase=done 且 total=null（没有数值总分）。
+ * 旧的 needsRerun = (phase !== 'done' || total === null) 把它与真的没跑完的行
  * 合成一类，于是页面说「续跑未完成的 1 条」并列出一个早已跑完的题。
  *
  * 本用例用一份「2/2 全部跑完且都有分数」的最小报告断言：没有任何「未完成」，
@@ -297,8 +297,8 @@ const pendingOnlyDocument = {
   issues: [],
   rows: [
     { taskId: 'CACHE-04', taskVersion: '0.3.0', preset: 'standard', mode: 'off', repetition: 1, sessionId: 'e2e-po-1', phase: 'done', solver: solver('completed', 11100), evaluation: evaluation('passed', 'run-e2e-po1', 'attempt-e2e-po1', 100), error: null },
-    // 评审未通过协议校验：验证结论仍是 passed，只是没有数值总分。
-    { taskId: 'CACHE-04', taskVersion: '0.3.0', preset: 'standard', mode: 'high', repetition: 1, sessionId: 'e2e-po-2', phase: 'done', solver: solver('completed', 22100), evaluation: evaluation('passed', 'run-e2e-po2', 'attempt-e2e-po2', null, '独立评审未通过协议校验，质量分与总分待定。'), error: null },
+    // 验证结论仍是 passed，只是没有数值总分。
+    { taskId: 'CACHE-04', taskVersion: '0.3.0', preset: 'standard', mode: 'high', repetition: 1, sessionId: 'e2e-po-2', phase: 'done', solver: solver('completed', 22100), evaluation: evaluation('passed', 'run-e2e-po2', 'attempt-e2e-po2', null, '验证遇到基础设施故障，总分待定。'), error: null },
     // 连验证结论都没登记的行：它是「跑完了但结论缺失」，不是「没跑」——该列不得写成「未评分」。
     { taskId: 'CACHE-04', taskVersion: '0.3.0', preset: 'ptc', mode: 'off', repetition: 1, sessionId: 'e2e-po-3', phase: 'done', solver: solver('completed', 3100), evaluation: null, error: null },
   ],
@@ -317,8 +317,8 @@ test('行全部跑完、只有分数待定的报告：续跑按钮只说「待�
   const rowStates = page.locator('.rows-table tbody tr td:nth-child(6)');
   await expect(rowStates).toHaveCount(3);
   await expect(rowStates.nth(0)).toHaveText('作答完成 · 分数已出');
-  await expect(rowStates.nth(1)).toHaveText('作答完成 · 质量分待定');
-  await expect(rowStates.nth(2)).toHaveText('作答完成 · 质量分待定');
+  await expect(rowStates.nth(1)).toHaveText('作答完成 · 总分待定');
+  await expect(rowStates.nth(2)).toHaveText('作答完成 · 总分待定');
 
   // 「验证结论」列只在真的没结论时写「尚无结论」，跑完的行写「结论未登记」——不得读成「没跑」。
   const classifications = page.locator('.rows-table tbody tr td:nth-child(10)');

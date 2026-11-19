@@ -1,5 +1,15 @@
 # 开发交接与执行手册
 
+## 2026-11-19 移除代码质量分、裁判与静态客观分（评分规则 0.3.0）
+
+用户决定移除质量分评测与裁判，静态分析一起移除；成绩改为可用验证百分制。决策见 [移除代码质量分与裁判](notes/implemented/architecture/2026-11-19-remove-quality-and-judge.md)，规则见 [评分标准](scoring.md)。
+
+**改动**：规则 0.3.0（五组 40/20/20/10/10，组内比例、含失败关键项的组记 0，合格=关键项全过且执行无异常）；删除 `packages/judge`、`packages/static`、DSH 裁判与只评审会话、CLI 的 review/review-export/judge-config/judge-setup、API 的 review/human-review、网页的裁判配置与质量分展示、配置检查的“裁判配置”分组、`.env.example` 的 BENCH_JUDGE_*。执行器的附加证据端口改为 `EvidenceProvider`，只做性能采样、不计分。旧 0.1.0/0.2.0 成绩只读识别、总分待定、不与新成绩合并；15 份相关笔记移到 `docs/notes/archived/`，`docs/judge-providers.md` 删除。
+
+**验证**：类型检查与生产构建通过；vitest 除 `apps/api/src/launches.test.ts` 既有时序不稳定簇外全部通过（连跑失败集合 3→2 项、项目各不相同）；`pnpm test:e2e` 14/14；`pnpm score:rehearse` 100/100（规则 0.3.0）；`pnpm trial` 8/8；`pnpm container:verify` 五项通过。
+
+**注意**：用户本机 `.env` 中的 BENCH_JUDGE_* 行不再被读取，保留无害；新一轮实测需要新的 `--experiment-id`。
+
 ## 2026-11-19 题库泄题清理、歧义修正、隐藏检查重平衡与部分计分
 
 用户要求检查16道题有无非预期泄露与歧义，并提升区分度（历史实测多数模型能全过）。审查发现诊断与修法被直接下发：10题 starter 有“缺陷：”注释；题面背景段描述错误实现、版本更新段写入加难陷阱与隐藏检查范围；INT-TRADING/INT-HARNESS 随 starter 下发的 SOURCE.json 原文描述注入缺陷；另有题面矛盾、版本号与难度标签不一致。
@@ -139,8 +149,8 @@ MiniMax 48 道核心题里 45 道有分却整组显示「待定」，**把 94% �
 `scoreExecution` 同口径。**反向验证**三处承重判据：把 `roundsJudged` 改回「两轮同时给出才算」→ 失败；
 把第 1 轮的 `await` 改回直接抛出 → 失败；把组均分改回 `some(v => v === null)` → 失败。恢复后全过。
 按约束未跑 `pnpm test:e2e`、未重启任何服务、未动 `data/experiments/**`。
-owning Note [pending-elimination-and-per-round-merge](notes/implemented/bug-fix/2026-09-27-pending-elimination-and-per-round-merge.md)
-已新建，[dsh-judge-protocol-diagnostics](notes/implemented/bug-fix/2026-09-15-dsh-judge-protocol-diagnostics.md) 已就地推翻其中两条。
+owning Note [pending-elimination-and-per-round-merge](notes/archived/bug-fix/2026-09-27-pending-elimination-and-per-round-merge.md)
+已新建，[dsh-judge-protocol-diagnostics](notes/archived/bug-fix/2026-09-15-dsh-judge-protocol-diagnostics.md) 已就地推翻其中两条。
 
 **一个既有 flaky（非本次引入）**：`apps/api/src/launches.test.ts` 的「不谎报已确认无残留」偶发失败
 （实测约 1/5）。已做对照：`git stash` 掉本次全部改动后在**干净工作树**上跑 6 次仍失败 1 次——与本次改动无关。
@@ -489,7 +499,7 @@ DSH 模型目录发现现在按 BENCH_DSH_PROFILE 读取该 profile 的 dsh.prof
 
 新增裁判模型的设置流程：环境补齐向导在 DSH 目录就绪时，改用与作答模型相同的本地目录发现（`discoverDshModels`）列出供应商、按关键词过滤模型、从模型声明的思考等级中选择，并补齐每轮输出上限、单轮超时与提示版本；目录不可用时手工输入。新增独立命令 `pnpm bench judge-setup`，可随时重设裁判模型：读取当前 `.env`、显示现有 DSH 评分 Agent、重新选择、列出待写字段，确认 `y` 后才落盘；启动菜单新增“设置裁判模型”入口。全程不调用模型、不请求网络。
 
-`.env` 写入器新增显式 `replace` 选项：默认仍只补缺失/空值（向导行为不变），只有独立命令在确认后覆写列出的 `BENCH_JUDGE_DSH_*`/`BENCH_JUDGE_PROMPT_VERSION`，其它键、注释与 CRLF 保持原样；多行引号值等无法安全定位的赋值直接拒绝写入。已有但无效的非空值会被重新询问，不再因“已填写”而放行。详见 [裁判模型设置 Note](notes/implemented/feature/2026-09-15-dsh-judge-model-setup.md)。
+`.env` 写入器新增显式 `replace` 选项：默认仍只补缺失/空值（向导行为不变），只有独立命令在确认后覆写列出的 `BENCH_JUDGE_DSH_*`/`BENCH_JUDGE_PROMPT_VERSION`，其它键、注释与 CRLF 保持原样；多行引号值等无法安全定位的赋值直接拒绝写入。已有但无效的非空值会被重新询问，不再因“已填写”而放行。详见 [裁判模型设置 Note](notes/archived/feature/2026-09-15-dsh-judge-model-setup.md)。
 
 本轮离线验证：`tsc --noEmit` 通过；`env-file.test.ts`、`judge-dsh-setup.test.ts`、`judge-setup.test.ts`、`env-setup.test.ts` 共 40/40 通过；`launcher.test.ts` 新增入口用例通过（仅有既存的 `spawnSync EPERM` 沙箱失败）。未调用模型或裁判。
 
@@ -497,7 +507,7 @@ DSH 模型目录发现现在按 BENCH_DSH_PROFILE 读取该 profile 的 dsh.prof
 
 最新 CACHE-04 实验（`187fb412`）执行与性能采样通过、功能分 50，但第 2 轮评分判决未过 `ReviewVerdict` 协议校验，四维评审分缺失使质量分与总分继续待定，且失败轮原始响应被丢弃、报告不写原因。已修复三处：平台自有字段 `cost`/`reviewedAt` 改由平台注入（不再要求模型回显）；模型附带的装饰字段与重复证据引用按记录式归一化处理，写入 `normalizations` 与执行说明，四维分数与证据引用仍严格校验；`JudgeProtocolError` + `explainReviewVerdict` 保留失败轮 `roundId`、原始响应（≤64 KiB）与字段路径，落盘为 `review-round-<n>-error.json`，`review-error.json` 增加 `roundId`/`issues`，报告对这类行输出「待定原因」。
 
-历史实验目录不改写；要拿到质量分必须用同一作答（`bench review`）或重新运行实验。两轮独立判决的规则未变：任一轮不通过仍保持质量分待定，不得补分。详见 [协议中断诊断 Note](notes/implemented/bug-fix/2026-09-15-dsh-judge-protocol-diagnostics.md)。
+历史实验目录不改写；要拿到质量分必须用同一作答（`bench review`）或重新运行实验。两轮独立判决的规则未变：任一轮不通过仍保持质量分待定，不得补分。详见 [协议中断诊断 Note](notes/archived/bug-fix/2026-09-15-dsh-judge-protocol-diagnostics.md)。
 
 本轮离线验证：`tsc --noEmit` 通过；`dsh-judge.test.ts` 7/7（含 3 项新增）。
 
@@ -529,7 +539,7 @@ DSH 自动比较新增 `BENCH_DSH_WORKSPACE_PERMISSION` / `--workspace-permissio
 
 `pnpm start`/`start.cmd` 在缺少 `.env` 或关键字段时先进入环境配置：生成本地 API 访问令牌，选择提交/运行目录和 Linux 或本机档案，复用已记录的固定镜像，补齐 DSH 项目/home/报告路径，并用本地校验器收集裁判供应商、端点、模型、隐藏令牌、思考参数和预算。已有非空环境变量、`.env` 注释/未知键和 DSH 原配置保留；OS 非空同名变量优先。令牌不进入普通提示、命令参数或报告，确认前不写文件，取消/放弃保存不会落盘；保存后新环境只传给本次及其子进程，不隐式改写当前 `process.env`。
 
-裁判表单支持8家原生供应商及 OpenAI-compatible，参数检查复用 `judgeConfigFromEnvironment`/`createEnvironmentJudge`，没有网络请求或真实模型调用。DSH 本地目录读取仍只返回 provider/model/已声明思考等级；没有目录或额外 profile 时保留手工输入。快速配置实现、保存并发保护、密钥终端行为见 [环境配置 Note](notes/implemented/feature/2026-09-14-env-setup.md)、[裁判表单 Note](notes/implemented/feature/2026-09-14-judge-setup.md) 和 [终端 Note](notes/implemented/feature/2026-09-14-terminal-secret-input.md)。
+裁判表单支持8家原生供应商及 OpenAI-compatible，参数检查复用 `judgeConfigFromEnvironment`/`createEnvironmentJudge`，没有网络请求或真实模型调用。DSH 本地目录读取仍只返回 provider/model/已声明思考等级；没有目录或额外 profile 时保留手工输入。快速配置实现、保存并发保护、密钥终端行为见 [环境配置 Note](notes/implemented/feature/2026-09-14-env-setup.md)、[裁判表单 Note](notes/archived/feature/2026-09-14-judge-setup.md) 和 [终端 Note](notes/implemented/feature/2026-09-14-terminal-secret-input.md)。
 
 本轮最终 `pnpm check` 通过247项测试、严格类型、55题目录与生产构建；配置相关聚焦测试38项。此前快速启动实测仍有效，新增环境配置测试使用系统临时目录和虚构令牌，未读取或修改用户真实 `.env`，未调用模型/裁判。
 
@@ -579,7 +589,7 @@ DSH目录读取调用已安装DeepSeek/Pi-ai适配器的本地接口，返回pro
 
 ## 最新交付：裁判配置与题目质量
 
-- 裁判支持8供应商和旧兼容入口，按实际模型校验思考/采样/输出参数，保存固定参数指纹与usage；`pnpm bench judge-config`仅做本地配置检查，不调用模型。说明及官方来源见 [供应商参数](judge-providers.md)。
+- 裁判支持8供应商和旧兼容入口，按实际模型校验思考/采样/输出参数，保存固定参数指纹与usage；`pnpm bench judge-config`仅做本地配置检查，不调用模型。说明及官方来源见 供应商参数（已删除）。
 - 两轮参数或服务返回模型不一致会转待复核；不同裁判参数/版本的作答不能混入同一汇总。
 - API-04/GRAPH-04升级0.2.0，分别新增真实SQLite跨进程任务协议，以及批次依赖图与诊断发布一致性。两题共6种近似错误修复全部由预声明目标检出，工具为 `pnpm task:mutants <ID>`。
 - 题库审查发现部分原高难题实际偏局部，不能把三向通过当作难度证明；仍有待强化题列在 [质量审查](task-quality-review.md)。规模保持48核心+7集成，全部仍为fixture-ready。

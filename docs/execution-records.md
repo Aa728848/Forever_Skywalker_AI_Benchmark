@@ -22,27 +22,22 @@ data/runs/
       public.stdout.tap / public.stderr.txt / public.resources.json
       hidden.*
       execution.json / score.json
-      static-analysis.json         # 静态规则、范围、事实与违规
       benchmark-samples.json       # 全部配对、原始记录位置、环境哈希、规则
       benchmark-runs/              # 单次参考/候选负载的进程原始输出
-      review-materials.json        # 两轮共用的冻结材料
-      review-round-1.json / review-round-2.json / review-comparison.json
-      review-error.json            # 无配置、预算、超时、无效响应等
-      human-review.json            # 人工复核身份、理由、判决、候选摘要
-    execution-2/                   # 显式重试或补评；不覆盖旧执行
+    execution-2/                   # 同快照重试；不覆盖旧执行
 ```
 
-按实际取得的证据生成文件，不创建虚假占位证据。旧入口可能产生 static.json/review.json，读取保持兼容。API 的 /detail 返回状态、执行、评分与事件；/report 生成 Markdown；单份证据下载校验受控路径与 SHA-256。
+按实际取得的证据生成文件，不创建虚假占位证据。2026-11-19 之前的运行可能还有静态分析与评审文件（static*.json、review*.json），它们保留可读但不再产生。API 的 /detail 返回状态、执行、评分与事件；/report 生成 Markdown；单份证据下载校验受控路径与 SHA-256。
 
-事件含 schemaVersion、稳定id、递增seq、UTC时间、type、actor、candidateHash、payload、evidenceRefs，同id不重复记账。当前核心事件为 run.created、submission.frozen、execution.started、check.finished、execution.finished、execution.reused、score.finalized；旧静态/评审注入入口还记录 static.analyzed/review.finished。自动质量流水线的完整材料、调用usage和决定保存在上述证据文件，score.finalized引用结果，不把事件名称数量当作完成度。
+事件含 schemaVersion、稳定id、递增seq、UTC时间、type、actor、candidateHash、payload、evidenceRefs，同id不重复记账。当前核心事件为 run.created、submission.frozen、execution.started、check.finished、execution.finished、execution.reused、score.finalized；旧运行里的 static.analyzed/review.finished 仍可读取。score.finalized 引用结果，不把事件名称数量当作完成度。
 
 耗时用单调时钟；性能两次预热、七轮交替参考/候选，保留全部原始结果、环境哈希、中位数及离散度。PERF-02/04优先专用负载，其它题明确标完整验证成本。内部计时和RSS可能受同进程候选影响，仅作诊断；容器外阶段时间才用于性能配对。
 
 ## 预览与实际成绩分开
 
-SQLite 默认 data/benchmark.sqlite，仅保存 PreviewReport。示例证据是调用者输入，不是实际AI成绩。实际执行分数来自冻结验证链：local为本机，rehearsal为未发布校准/脚本演练，formal要求隔离、ready题目、已校准规则及独立真实评审。缺分项保持null，不重新归一化。
+SQLite 默认 data/benchmark.sqlite，仅保存 PreviewReport。示例证据是调用者输入，不是实际AI成绩。实际执行分数来自冻结验证链：local为本机，rehearsal为未发布校准/脚本演练，formal要求隔离、ready题目与已校准环境。缺分项保持null，不重新归一化。0.3.0 之前的旧规则成绩只读识别，总分显示为待定。
 
-同快照重试保持题目、环境和候选摘要；修复代码创建新attempt。人工复核和重评追加修订，原判决、身份、原因与时间都保留。查询只采用最新已完成的修订，中断产物不冒充完成记录。
+同快照重试保持题目、环境和候选摘要；修复代码创建新attempt。查询只采用最新已完成的修订，中断产物不冒充完成记录。
 
 平台按单机单写者使用。候选日志不作为控制面指令；令牌不进入候选环境或报告。输出超过8MiB会终止并明确截断。哈希发现内容变化，但同一权限拥有者仍能重写历史；发布级完整性需要隔离写入身份与受保护存储，不能只靠JSONL承诺不可篡改。
 

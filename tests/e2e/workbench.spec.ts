@@ -35,7 +35,7 @@ test('筛选题目；提交与记录页签同页提供提交入口，评分预�
   await page.screenshot({ path: testInfo.outputPath('submit-mobile.png'), fullPage: true });
 });
 
-test('真实提交后显示待定质量、执行证据和不补齐缺测的四级汇总', async ({ page, request }, testInfo) => {
+test('真实提交后显示百分制成绩、执行证据和不补齐缺测的四级汇总', async ({ page, request }, testInfo) => {
   const root = process.env.BENCH_E2E_ROOT!;
   const candidate = join(root, 'candidate');
   exportWorkspace('CACHE-04', candidate);
@@ -44,14 +44,14 @@ test('真实提交后显示待定质量、执行证据和不补齐缺测的四�
   expect(response.status()).toBe(201);
   const status = await response.json();
   expect(status.classification).toBe('passed');
-  expect(status.scoring).toMatchObject({ functional: 50, quality: null, total: null, mode: 'local' });
+  expect(status.scoring).toMatchObject({ functional: 100, total: 100, mode: 'local' });
   const selected = { runId: status.runId, attemptId: status.attemptId };
   const duplicate = await request.post('http://127.0.0.1:4318/api/summaries', { data: [selected, selected] });
   expect(duplicate.status()).toBe(400);
   await page.goto('/');
   await page.getByRole('button', { name: '提交与记录', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'CACHE-04 · 执行报告' })).toBeVisible();
-  await expect(page.locator('.score-hero strong')).toContainText('待定');
+  await expect(page.locator('.score-hero strong')).toContainText('100');
   await expect(page.locator('.timeline')).toContainText('score.finalized');
   await page.getByRole('checkbox', { name: /加入汇总 CACHE-04/ }).check();
   await page.getByRole('button', { name: '汇总所选 1 次作答' }).click();

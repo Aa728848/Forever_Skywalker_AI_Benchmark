@@ -15,7 +15,7 @@ describe('API 与报告持久化', () => {
       const created = await app.inject({ method: 'POST', url: '/api/previews', payload: sample });
       expect(created.statusCode).toBe(201);
       const report = created.json();
-      expect(report.result).toMatchObject({ mode: 'preview', total: 85, functional: 45, quality: 40 });
+      expect(report.result).toMatchObject({ mode: 'preview', total: 90, functional: 90 });
       await app.close();
       app = buildApp(path);
       expect((await app.inject('/api/previews')).json()).toEqual([report]);
@@ -55,7 +55,8 @@ describe('正式运行入口', () => {
     writeFileSync(join(directory, '.env'), '');
     const app = buildApp(':memory:', { runRoot: join(directory, 'runs'), configRoot: directory, configEnv: {} });
     try {
-      expect((await app.inject('/api/health')).json()).toMatchObject({ runEntry: false, isolatedExecution: false, judgeConnected: false });
+      expect((await app.inject('/api/health')).json()).toMatchObject({ runEntry: false, isolatedExecution: false });
+      expect((await app.inject('/api/health')).json()).not.toHaveProperty('judgeConfigured');
       expect((await app.inject({ method: 'POST', url: '/api/runs', payload: submission('candidate') })).statusCode).toBe(503);
       expect((await app.inject('/api/runs')).json()).toEqual([]);
     } finally {
@@ -68,9 +69,7 @@ describe('正式运行入口', () => {
     const directory = mkdtempSync(join(tmpdir(), 'fsa-api-runs-'));
     const submissions = join(directory, 'submissions');
     const candidate = join(submissions, 'cache-02-defect');
-    // 必须隔离仓库根 .env：它含 BENCH_JUDGE_DSH_*，会让本用例真的去调用模型裁判，
-    // 分数因此随裁判输出漂移（实测同一用例在不同运行给出 39.63 与 null 两种结果）。
-    // 这里只断言平台自身的评分链路，裁判输入由脚本类证据提供或干脆缺席。
+    // 隔离仓库根 .env：本用例只断言平台自身的评分链路，不受本机配置影响。
     writeFileSync(join(directory, '.env'), 'BENCH_RUN_TOKEN=secret-token\n');
     const app = buildApp(join(directory, 'reports.sqlite'), {
       runRoot: join(directory, 'runs'), submissionsRoot: submissions, runToken: 'secret-token',
@@ -90,10 +89,10 @@ describe('正式运行入口', () => {
       expect(created.statusCode).toBe(201);
       const status = created.json();
       expect(status).toMatchObject({ taskId: 'CACHE-04', phase: 'verified', classification: 'check-failed' });
-      // 本用例不配置裁判：三维的评审一侧缺失，质量分与总分保持待定。
+      // 起始版本每组都有失败的关键项：总分如实为 0。
       // 该题分类是 check-failed，按用户决定可用验证分直接记 0（不按通过项比例给部分分）；
       // 这条断言同时验证「缺证据不补分」仍然生效——0 来自明确的失败结论，不是补出来的分。
-      expect(status.scoring).toMatchObject({ mode: 'local', quality: null, total: null, functional: 0 });
+      expect(status.scoring).toMatchObject({ mode: 'local', total: 0, functional: 0 });
       // 失败项来自 manifest 的预声明检出项，换夹具题时自动跟随。
       expect(status.knownFailures.map((item: { id: string }) => item.id).sort())
         .toEqual([...readManifest('CACHE-04').grader.defectDetectors].sort());
@@ -107,7 +106,7 @@ describe('正式运行入口', () => {
       expect(report.headers['content-type']).toContain('text/markdown');
       expect(report.body).toContain('# 运行报告 CACHE-04');
       expect(report.body).toContain(readManifest('CACHE-04').grader.defectDetectors[0]!);
-      expect(report.body).toContain('代码质量：待定');
+      expect(report.body).toContain('总分（可用验证）：0 / 100');
       expect(report.body).toContain('`public.stdout`');
       expect((await app.inject('/api/runs/run-missing/attempt-missing/report')).statusCode).toBe(404);
       expect(queried.json()).toEqual(status);
@@ -117,7 +116,8 @@ describe('正式运行入口', () => {
       expect(detail.json().events.some((event: { type: string }) => event.type === 'score.finalized')).toBe(true);
       expect((await app.inject(`/api/runs/${status.runId}/${status.attemptId}/artifacts/public.stdout`)).statusCode).toBe(200);
       expect((await app.inject(`/api/runs/${status.runId}/${status.attemptId}/artifacts/unknown`)).statusCode).toBe(404);
-      expect((await app.inject({ method: 'POST', url: `/api/runs/${status.runId}/${status.attemptId}/review` })).statusCode).toBe(401);
+      // 代码质量评审已移除：旧的重评入口不再存在。
+      expect((await app.inject({ method: 'POST', url: `/api/runs/${status.runId}/${status.attemptId}/review`, headers: { 'x-bench-token': 'run-token' } })).statusCode).toBe(404);
       expect((await app.inject('/api/runs')).json()).toHaveLength(1);
 
       const sourcePath = join(candidate, 'starter', 'src', 'persistent-cache.ts');

@@ -16,9 +16,7 @@ const nameOf = (name: string): string => process.platform === 'win32' ? name.toU
 /**
  * 本阶段网页可编排的配置键。每一项都对应一条会被后续操作真正读取的配置：
  * 作答侧的 BENCH_DSH_* 由 dshWorkspaceOptionsFromEnvironment 读取，BENCH_MEASURE_PERFORMANCE 由 @fsa/evaluation 读取；
- * 裁判侧的 BENCH_JUDGE_DSH_* 由 dshJudgeOptionsFromEnvironment 读取；
  * BENCH_DSH_REPORT_DIR 决定报告中心根，BENCH_SUBMISSIONS_DIR 决定提交入口。
- * BENCH_JUDGE_TOKEN 只允许写入，永不回显（命中 secretKeyPattern）。
  */
 const writableKeys = {
   answerProvider: 'BENCH_DSH_PROVIDER',
@@ -26,12 +24,6 @@ const writableKeys = {
   answerPreset: 'BENCH_DSH_PRESETS',
   answerEffort: 'BENCH_DSH_REASONING_EFFORT',
   answerPermission: 'BENCH_DSH_WORKSPACE_PERMISSION',
-  judgeProvider: 'BENCH_JUDGE_DSH_PROVIDER',
-  judgeModel: 'BENCH_JUDGE_DSH_MODEL',
-  judgeEffort: 'BENCH_JUDGE_DSH_REASONING_EFFORT',
-  judgeMaxTokens: 'BENCH_JUDGE_DSH_MAX_TOKENS',
-  judgeTimeout: 'BENCH_JUDGE_DSH_TIMEOUT_MS',
-  judgePromptVersion: 'BENCH_JUDGE_PROMPT_VERSION',
   reportsRoot: 'BENCH_DSH_REPORT_DIR',
   submissionsRoot: 'BENCH_SUBMISSIONS_DIR',
   measurePerformance: 'BENCH_MEASURE_PERFORMANCE',
@@ -186,7 +178,7 @@ export function createConfigProvider(options: ConfigProviderOptions = {}): Confi
     };
     for (const key of writableConfigKeys) add(key);
     for (const key of Object.keys(readOnlyKeyReasons)) add(key);
-    // 密钥键（例如 BENCH_JUDGE_TOKEN / BENCH_RUN_TOKEN）也出现在视图里，但只给 configured。
+    // 密钥键（例如 BENCH_RUN_TOKEN）也出现在视图里，但只给 configured。
     for (const key of Object.keys(mask)) if (secretKeyPattern.test(key)) add(key);
     return { path: state.path, entries, writableKeys: writableConfigKeys, order };
   };

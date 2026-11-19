@@ -1,9 +1,8 @@
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { agentPlaneDisabledRows, agentPlaneMarker, checkDshInstallation, checkDshPresetAssets, DshCleanupError, dshReviewPreset, emptyProviderStore, resolveDshPreset, resolveDshWorkspacePermission, runDsh, validateProviderProfile, type DshHarness, type DshRunOptions, type ProjectProviderStore } from './dsh.ts';
+import { agentPlaneDisabledRows, agentPlaneMarker, checkDshInstallation, checkDshPresetAssets, DshCleanupError, emptyProviderStore, resolveDshPreset, resolveDshWorkspacePermission, runDsh, validateProviderProfile, type DshHarness, type DshRunOptions, type ProjectProviderStore } from './dsh.ts';
 
 let temporaryRoot: string;
 let options: DshRunOptions;
@@ -218,26 +217,6 @@ describe('DSH automation adapter', () => {
     expect(report.requestedPreset).toBe('cordis');
     expect(report.observedPresets).toEqual(['cordis']);
     expect(report.presetFingerprint).toMatch(/^[a-f0-9]{64}$/);
-  });
-
-  it('review-only 会话只装载评分 persona 并生成无工具限制', async () => {
-    const report = await runDsh({ ...options, reviewOnly: true, agentPreset: 'minimal', scratchDirectory: join(options.scratchDirectory!, 'review') }, { createHarness: launch => {
-      const patch = JSON.parse(readFileSync(launch.patches[0]!, 'utf8')) as Array<Record<string, unknown>>;
-      const inserted = patch.flatMap(item => Array.isArray(item.insert) ? item.insert : []) as Record<string, unknown>[];
-      expect(inserted).toContainEqual(expect.objectContaining({ id: 'agent-preset-registry', config: { default: 'minimal' } }));
-      // 评分会话不再读随发行版的预设，而是自带一条只含评分 persona 的声明补丁层。
-      const presetPatch = readFileSync(launch.patches[1]!, 'utf8');
-      expect(presetPatch).toContain("name: '@deepseek-ai/dsh-agent-preset'");
-      expect(presetPatch).toContain('id: minimal');
-      expect(presetPatch).toContain(JSON.stringify(JSON.parse(dshReviewPreset)[0]));
-      expect(readFileSync(join(options.scratchDirectory!, 'review', 'preset-bridge.mjs'), 'utf8')).toContain('tools.restrict({ allow: [] })');
-      return { close: async () => {}, run: async () => {
-        const bridge = await import(pathToFileURL(join(options.scratchDirectory!, 'review', 'preset-bridge.mjs')).href);
-        expect(bridge.inject).toContain('tools');
-        return { ...result('completed'), events: [{ type: 'agent-preset/selected', data: { agentPreset: 'minimal' } }, { type: 'turn/end', data: { reason: { kind: 'completed' } } }] };
-      } };
-    } });
-    expect(report.finishReason).toBe('completed');
   });
 
   it.each([[], ['ptc'], ['standard', 'ptc']].map(presets => ({ presets })))('refuses completion with absent or inconsistent actual preset evidence $presets', async ({ presets }) => {

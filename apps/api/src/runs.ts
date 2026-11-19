@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync, rmdirSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import type { HumanReview, RunDetail, RunStatus, RunSubmission } from '@fsa/contracts';
+import type { RunDetail, RunStatus, RunSubmission } from '@fsa/contracts';
 import { createEnvelope, createRunStore, defaultRunRoot, readRunEvents } from '@fsa/runs';
-import { completedExecutionDirectory, listRunStatuses, readExecutionResult, readExecutionScore, readRunStatus, renderRunReport, retryCompletedAttempt, reviewCompletedAttempt, verifySubmission, type QualityProvider } from '@fsa/executor';
-import { createQualityProvider } from '@fsa/evaluation';
+import { completedExecutionDirectory, listRunStatuses, readExecutionResult, readExecutionScore, readRunStatus, renderRunReport, retryCompletedAttempt, verifySubmission, type EvidenceProvider } from '@fsa/executor';
+import { createEvidenceProvider } from '@fsa/evaluation';
 import { moveToTrash } from './cleanup.ts';
 
 /**
@@ -24,10 +24,10 @@ function pruneEmptyRunDirectories(runRoot: string, relativePath: string): void {
 }
 
 /**
- * 质量证据提供者工厂：每次操作按当时的有效配置构造，因此裁判/性能测量配置保存后立即生效。
+ * 附加证据（性能采样）提供者工厂：每次操作按当时的有效配置构造，因此性能测量配置保存后立即生效。
  * 传入工厂而不是实例，是这里唯一的正确形状——一个已构造的 provider 会永久冻结旧配置。
  */
-export type QualityProviderFactory = (env: NodeJS.ProcessEnv) => QualityProvider;
+export type EvidenceProviderFactory = (env: NodeJS.ProcessEnv) => EvidenceProvider;
 
 /** 正式运行入口的配置来源。 */
 export interface RunEntryOptions {
@@ -44,7 +44,7 @@ export interface RunEntryOptions {
   profile?: 'local' | 'linux-container';
   image?: string | null;
   imageDigest?: string | null;
-  qualityProvider?: QualityProviderFactory;
+  evidenceProvider?: EvidenceProviderFactory;
 }
 
 /**
@@ -67,7 +67,6 @@ export interface RunEntry {
   list(): RunStatus[];
   detail(runId: string, attemptId: string): RunDetail;
   artifact(runId: string, attemptId: string, id: string): Buffer;
-  review(runId: string, attemptId: string, human?: HumanReview): Promise<RunStatus>;
   retry(runId: string, attemptId: string): Promise<RunStatus>;
   cancel(runId: string, attemptId: string): boolean;
   /** 把一条运行记录移进回收目录；正在执行的 attempt 拒绝清理，索引同步丢弃该条目。 */
@@ -96,7 +95,7 @@ export function openRunEntry(options: RunEntryOptions = {}): RunEntry {
     return present(token()) ? null : '正式提交入口未启用：未配置 BENCH_RUN_TOKEN。';
   };
   /** 每次操作以当前配置构造；不缓存实例，避免把旧配置冻结进运行。 */
-  const quality = (): QualityProvider => options.qualityProvider?.(env()) ?? createQualityProvider({ env: env() });
+  const evidence = (): EvidenceProvider => options.evidenceProvider?.(env()) ?? createEvidenceProvider({ env: env() });
   const active = new Map<string, { controller: AbortController; promise: Promise<RunStatus> }>();
 
   const resolveCandidate = (candidate: string): string => {
@@ -152,7 +151,7 @@ export function openRunEntry(options: RunEntryOptions = {}): RunEntry {
         candidateDirectory,
         submittedBy: submission.submittedBy,
         signal: controller.signal,
-        qualityProvider: quality(),
+        evidenceProvider: evidence(),
         profile: current.profile,
         image: current.image,
         imageDigest: current.imageDigest,
@@ -188,24 +187,12 @@ export function openRunEntry(options: RunEntryOptions = {}): RunEntry {
       if (createHash('sha256').update(bytes).digest('hex') !== metadata.sha256) throw new Error('证据内容摘要不符，拒绝下载。');
       return bytes;
     },
-    async review(runId, attemptId, human) {
-      if (active.has(`${runId}/${attemptId}`)) throw new Error('运行尚未结束，不能重评。');
-      const frozen = store.readAttempt(runId, attemptId);
-      if (!frozen) throw new Error('未找到运行记录。');
-      if (human && (human.verdict.runId !== runId || human.verdict.attemptId !== attemptId || human.verdict.taskId !== frozen.attempt.taskId)) throw new Error('人工复核与指定作答不一致。');
-      const key = `${runId}/${attemptId}`;
-      const controller = new AbortController();
-      const pending = reviewCompletedAttempt({ store, runId, attemptId, signal: controller.signal, qualityProvider: human === undefined ? quality() : createQualityProvider({ env: env(), humanReview: human }) })
-        .then(() => readRunStatus(store, runId, attemptId));
-      active.set(key, { controller, promise: pending });
-      try { return await pending; } finally { active.delete(key); }
-    },
     async retry(runId, attemptId) {
       const key = `${runId}/${attemptId}`;
       const existing = active.get(key);
       if (existing) return existing.promise;
       const controller = new AbortController();
-      const pending = retryCompletedAttempt({ store, runId, attemptId, signal: controller.signal, qualityProvider: quality() })
+      const pending = retryCompletedAttempt({ store, runId, attemptId, signal: controller.signal, evidenceProvider: evidence() })
         .then(() => readRunStatus(store, runId, attemptId));
       active.set(key, { controller, promise: pending });
       try { return await pending; } finally { active.delete(key); }

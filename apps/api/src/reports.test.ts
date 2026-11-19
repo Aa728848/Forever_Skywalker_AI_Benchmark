@@ -267,7 +267,7 @@ describe('报告中心（只读出口）', () => {
           envelope: createEnvelope(taskId, workspace), submittedBy: 'reports-test', profile: 'local' });
         const { runId, attemptId } = outcome.submission.attempt;
         const identity = inspectRunSelection(store, [{ runId, attemptId }]);
-        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey, judgeKey: identity.judgeKey };
+        return { status: readRunStatus(store, runId, attemptId), environmentKey: identity.environmentKey };
       },
     });
     expect(written.schemaVersion).toBe('0.3.0');
@@ -283,8 +283,8 @@ describe('报告中心（只读出口）', () => {
       expect(list[0].evidence).toMatchObject({ filename: 'evidence.json.gz' });
       const detail = (await app.inject(`/api/reports/${list[0].reportId}`)).json();
       expect(detail.rows).toHaveLength(1);
-      // 脚本化作答没有修改起始代码，验证失败、质量分待定；出口必须原样保留 null，不补分。
-      expect(detail.rows[0]).toMatchObject({ taskId: 'CACHE-04', phase: 'done', finishReason: 'completed', classification: 'check-failed', total: null });
+      // 脚本化作答没有修改起始代码：验证失败，每组都有失败的关键项，总分如实为 0。
+      expect(detail.rows[0]).toMatchObject({ taskId: 'CACHE-04', phase: 'done', finishReason: 'completed', classification: 'check-failed', total: 0 });
       expect(detail.progress.map((entry: { message: string }) => entry.message)).toHaveLength(2);
       expect(detail.settings).toMatchObject({ provider: 'scripted', taskIds: ['CACHE-04'] });
       expect((await app.inject(`/api/reports/${list[0].reportId}/artifacts/report`)).body).toContain('# DSH 模式对比');

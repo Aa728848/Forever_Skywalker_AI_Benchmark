@@ -113,36 +113,16 @@ describe('配置读取（掩码视图）', () => {
     } finally { await app.close(); }
   });
 
-  it('裁判 DSH 字段：已配置 DSH 目录时正常保存（真实部署路径）', async () => {
+  it('旧的裁判配置键不在网页可写清单内：写入被拒且 .env 字节不变', async () => {
     const root = projectRoot(baseEnvFile + 'BENCH_DSH_ROOT=C:/dsh-root\nBENCH_DSH_HOME=C:/dsh-home\n');
-    const path = join(root, '.env');
-    const app = buildApp(':memory:', { configRoot: root, configEnv: {} });
-    try {
-      const patch = { BENCH_JUDGE_DSH_PROVIDER: 'deepseek-official', BENCH_JUDGE_DSH_MODEL: 'deepseek-v4-pro', BENCH_JUDGE_DSH_REASONING_EFFORT: 'high', BENCH_JUDGE_DSH_MAX_TOKENS: '16384', BENCH_JUDGE_DSH_TIMEOUT_MS: '300000', BENCH_JUDGE_PROMPT_VERSION: 'dsh-review-v1' };
-      const response = await app.inject({ method: 'POST', url: '/api/config', headers: { 'x-bench-token': runToken }, payload: { patch, confirm: true } });
-      expect(response.statusCode).toBe(200);
-      expect(response.json().changedKeys).toEqual(Object.keys(patch));
-      const after = readFileSync(path, 'utf8');
-      for (const [key, value] of Object.entries(patch)) expect(after).toContain(`${key}=${value}`);
-      expect(after).toContain('# 保留注释：这一行必须原样存在');
-      // 同一进程内 /api/health 立即按新配置报告裁判已就绪：证明按操作求值，无需重启。
-      expect((await app.inject('/api/health')).json()).toMatchObject({ judgeConfigured: true });
-    } finally { await app.close(); }
-  });
-
-  it('已知约束：未配置 DSH 目录时，@fsa/config 会把 DSH 裁判字段判为未知配置项（packages/config 既有行为）', async () => {
-    // 这不是本路由的设计目标，而是 validateConfigPatch -> judgeConfigFromEnvironment 的既有行为：
-    // 没有 BENCH_DSH_ROOT/HOME 时会退回 HTTP 裁判校验，而它不认 BENCH_JUDGE_DSH_* 键。
-    // 本测试把这个事实固定下来，避免以后误以为裁判字段「静默可写」。
-    const root = projectRoot(baseEnvFile);
     const path = join(root, '.env');
     const before = readFileSync(path);
     const app = buildApp(':memory:', { configRoot: root, configEnv: {} });
     try {
       const response = await app.inject({ method: 'POST', url: '/api/config', headers: { 'x-bench-token': runToken }, payload: { patch: { BENCH_JUDGE_DSH_PROVIDER: 'deepseek-official', BENCH_JUDGE_DSH_MODEL: 'deepseek-v4-pro' }, confirm: true } });
       expect(response.statusCode).toBe(400);
-      expect(response.json().errors[0].field).toBe('BENCH_JUDGE_*');
       expect(readFileSync(path)).toEqual(before);
+      expect((await app.inject('/api/health')).json()).not.toHaveProperty('judgeConfigured');
     } finally { await app.close(); }
   });
 
@@ -241,10 +221,10 @@ describe('配置写入', () => {
     const before = readFileSync(path);
     const app = buildApp(':memory:', { configRoot: root, configEnv: {} });
     try {
-      const response = await app.inject({ method: 'POST', url: '/api/config', headers: { 'x-bench-token': runToken }, payload: { patch: { BENCH_JUDGE_DSH_TIMEOUT_MS: '-5', BENCH_DSH_MODEL: 'would-be-model' }, confirm: true } });
+      const response = await app.inject({ method: 'POST', url: '/api/config', headers: { 'x-bench-token': runToken }, payload: { patch: { BENCH_SUBMISSIONS_DIR: '~/answers', BENCH_DSH_MODEL: 'would-be-model' }, confirm: true } });
       expect(response.statusCode).toBe(400);
       const body = response.json();
-      expect(body.errors).toEqual([{ field: 'BENCH_JUDGE_DSH_TIMEOUT_MS', message: '必须是正整数。' }]);
+      expect(body.errors).toEqual([{ field: 'BENCH_SUBMISSIONS_DIR', message: '不支持 ~ 展开，请填写完整路径。' }]);
       expect(readFileSync(path)).toEqual(before);
 
       const typed = await app.inject({ method: 'POST', url: '/api/config', headers: { 'x-bench-token': runToken }, payload: { patch: { BENCH_DSH_MODEL: 42 }, confirm: true } });

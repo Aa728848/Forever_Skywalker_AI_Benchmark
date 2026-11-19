@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
  * 隔离机制：playwright.config.ts 把 BENCH_CONFIG_ROOT 指向 <BENCH_E2E_ROOT>/config，
  * API 的 webServer 用内联入口把它交给 buildApp 的 configRoot，因此本文件里所有写入
  * 都落在本次运行的临时目录；仓库根的 .env 不存在，而且每个用例都会核实它没有被创建。
- * 全程不调用模型或裁判：只有本地 .env 读写与本地配置校验。
+ * 全程不调用模型：只有本地 .env 读写与本地配置校验。
  */
 
 /** 仓库根：本文件位于 tests/e2e/，上溯两层。 */
@@ -98,47 +98,12 @@ test('未输入令牌时写操作被拒绝并提示；输入令牌后写入 .env
   await page.screenshot({ path: testInfo.outputPath('config-panel.png'), fullPage: true });
 });
 
-test('密钥字段只显示已填写/未填写，页面上与响应里都不出现密钥值', async ({ page }, testInfo) => {
-  // 只用于本用例的轮换值：出现在页面上即为泄漏。
-  const rotated = 'e2e-rotated-judge-token-8c41';
+test('配置页不再有裁判分组：评分只来自受控执行', async ({ page }, testInfo) => {
   await openConfigTab(page);
-  await page.getByLabel('访问令牌 x-bench-token').fill(token);
-
-  const secret = page.locator('#config-BENCH_JUDGE_TOKEN');
-  // 未配置：只说明「未填写」，输入框为空。
-  await expect(secret).toHaveAttribute('type', 'password');
-  await expect(secret).toHaveAttribute('placeholder', '未填写');
-  await expect(secret).toHaveValue('');
-
-  // 输入新密钥并请求待写清单：响应正文与弹窗都只说「已填写」。
-  await secret.fill(rotated);
-  const [planned] = await Promise.all([configPost(page), page.getByRole('button', { name: '保存 1 项改动' }).click()]);
-  expect(planned.status()).toBe(200);
-  expect(await planned.text()).not.toContain(rotated);
-  const dialog = page.getByRole('dialog', { name: '确认写入配置' });
-  await expect(dialog).toContainText('BENCH_JUDGE_TOKEN');
-  await expect(dialog).toContainText('已填写（新值不会回显）');
-  await expect(dialog).not.toContainText(rotated);
-
-  const [saved] = await Promise.all([configPost(page), dialog.getByRole('button', { name: '确认写入' }).click()]);
-  expect(saved.status()).toBe(200);
-  expect(await saved.text()).not.toContain(rotated);
-  // 值确实写进了临时 .env（磁盘上有，页面上没有）。
-  expect(configEnvNow()).toContain('BENCH_JUDGE_TOKEN=' + rotated);
-  expect(repositoryEnvNow()).toBe(repositoryEnvSnapshot);
-  await expect(secret).toHaveValue('');
-
-  // 刷新后按「已填写」呈现，且不回显值。
-  await page.reload();
-  await page.getByRole('button', { name: '配置', exact: true }).click();
-  await expect(page.locator('#config-BENCH_JUDGE_TOKEN')).toHaveAttribute('placeholder', '已填写（留空表示不修改）');
-  await expect(page.locator('#config-BENCH_JUDGE_TOKEN')).toHaveValue('');
-  expect(await page.evaluate(() => document.body.innerText)).not.toContain(rotated);
-  expect(await page.content()).not.toContain(rotated);
-  await page.getByRole('button', { name: '报告中心', exact: true }).click();
-  await page.getByRole('button', { name: '配置', exact: true }).click();
-  await expect(page.locator('#config-BENCH_JUDGE_TOKEN')).toHaveValue('');
-  await page.screenshot({ path: testInfo.outputPath('config-panel-secret.png'), fullPage: true });
+  await expect(page.locator('#config-BENCH_DSH_PROVIDER')).toBeVisible();
+  expect(await page.evaluate(() => document.body.innerText)).not.toContain('裁判');
+  await expect(page.locator('[id^="config-BENCH_JUDGE"]')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('config-panel-no-judge.png'), fullPage: true });
 });
 
 test('只读字段被显著标注为不可改，且服务端真的拒绝写入', async ({ page, request }, testInfo) => {

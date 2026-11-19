@@ -5,36 +5,28 @@ const digest = 'sha256:' + 'a'.repeat(64);
 const basic = { BENCH_RUN_TOKEN: 'local-token', BENCH_SUBMISSIONS_DIR: 'answers', BENCH_PROFILE: 'local' };
 const judge = { BENCH_JUDGE_ENDPOINT: 'https://judge.invalid/v1', BENCH_JUDGE_MODEL: 'fixture-model', BENCH_JUDGE_TOKEN: 'fixture-key' };
 
-it('缺失分组沿用原有四组判定，不写文件也不调用模型', () => {
-  expect(missingGroups({})).toEqual(['基础运行配置', '裁判配置']);
-  expect(missingGroups({ ...basic, ...judge })).toEqual([]);
-  expect(missingGroups({ ...basic, BENCH_PROFILE: 'linux-container', BENCH_IMAGE: digest })).toEqual(['固定 Linux 镜像', '裁判配置']);
-  expect(missingGroups({ ...basic, BENCH_PROFILE: 'linux-container', BENCH_IMAGE: digest, BENCH_IMAGE_DIGEST: digest })).toEqual(['裁判配置']);
-  // 有 DSH root/home 时改判 DSH 评分 Agent 配置，普通裁判键不再适用（沿用迁移前的判定顺序）。
-  expect(missingGroups({ ...basic, BENCH_DSH_ROOT: 'dsh', BENCH_DSH_HOME: 'home', ...judge })).toEqual(['DSH 工作区权限', '裁判配置']);
-  expect(missingGroups({ ...basic, BENCH_DSH_ROOT: 'dsh', BENCH_DSH_HOME: 'home', BENCH_DSH_WORKSPACE_PERMISSION: 'workspace-write',
-    BENCH_JUDGE_DSH_PROVIDER: 'p', BENCH_JUDGE_DSH_MODEL: 'm' })).toEqual([]);
-  expect(missingGroups({ ...basic, BENCH_RUN_TOKEN: '   ', ...judge })).toEqual(['基础运行配置']);
+it('缺失分组只有基础、镜像与 DSH 权限三组，不需要任何裁判配置', () => {
+  expect(missingGroups({})).toEqual(['基础运行配置']);
+  expect(missingGroups({ ...basic })).toEqual([]);
+  expect(missingGroups({ ...basic, BENCH_PROFILE: 'linux-container', BENCH_IMAGE: digest })).toEqual(['固定 Linux 镜像']);
+  expect(missingGroups({ ...basic, BENCH_PROFILE: 'linux-container', BENCH_IMAGE: digest, BENCH_IMAGE_DIGEST: digest })).toEqual([]);
+  expect(missingGroups({ ...basic, BENCH_DSH_ROOT: 'dsh', BENCH_DSH_HOME: 'home' })).toEqual(['DSH 工作区权限']);
+  expect(missingGroups({ ...basic, BENCH_DSH_ROOT: 'dsh', BENCH_DSH_HOME: 'home', BENCH_DSH_WORKSPACE_PERMISSION: 'workspace-write' })).toEqual([]);
+  expect(missingGroups({ ...basic, BENCH_RUN_TOKEN: '   ' })).toEqual(['基础运行配置']);
+  // 旧 .env 里残留的裁判配置（无论完整与否）不再被读取，也不会让配置判为未完成。
+  expect(missingGroups({ ...basic, ...judge, BENCH_JUDGE_DSH_PROVIDER: 'p' })).toEqual([]);
 });
 
 it('字段级校验返回出错字段，不抛一个大异常', () => {
   expect(validateConfigPatch({}, { ...judge })).toEqual([]);
   expect(validateConfigPatch({}, { BENCH_PROFILE: 'container' })).toEqual([{ field: 'BENCH_PROFILE', message: '必须是 local 或 linux-container。' }]);
   expect(validateConfigPatch({}, { BENCH_IMAGE: 'latest' })).toEqual([{ field: 'BENCH_IMAGE', message: '必须是 sha256: 加 64 位小写十六进制摘要。' }]);
-  expect(validateConfigPatch({}, { BENCH_JUDGE_MAX_CALLS: '0' })).toEqual([{ field: 'BENCH_JUDGE_MAX_CALLS', message: '必须是正整数。' }]);
   expect(validateConfigPatch({}, { 'BAD NAME': 'x' })[0]!.field).toBe('BAD NAME');
   expect(validateConfigPatch({}, { BENCH_RUN_DIR: 'bad\u0007dir' })).toEqual([{ field: 'BENCH_RUN_DIR', message: '值不能包含控制字符。' }]);
   expect(validateConfigPatch({}, { BENCH_DSH_HOME: '~/dsh' })).toEqual([{ field: 'BENCH_DSH_HOME', message: '不支持 ~ 展开，请填写完整路径。' }]);
   expect(validateConfigPatch({}, { BENCH_RUN_DIR: 'data/runs' }, { baseDirectory: process.cwd() })).toEqual([]);
-  expect(validateConfigPatch({}, { BENCH_PROFILE: 'local', BENCH_JUDGE_ENDPOINT: 'not a url', BENCH_JUDGE_MODEL: 'm', BENCH_JUDGE_TOKEN: 't' })[0]!.field).toBe('BENCH_JUDGE_*');
-});
-
-it('裁判相关校验复用 @fsa/evaluation 的 DSH 选项检查', () => {
-  const dsh = { BENCH_DSH_ROOT: 'dsh-root', BENCH_DSH_HOME: 'dsh-home' };
-  expect(validateConfigPatch({}, { ...dsh, BENCH_JUDGE_DSH_PROVIDER: 'p', BENCH_JUDGE_DSH_MODEL: 'm' })).toEqual([]);
-  const errors = validateConfigPatch({}, { ...dsh, BENCH_JUDGE_DSH_PROVIDER: 'p' });
-  expect(errors).toHaveLength(1); expect(errors[0]!.field).toBe('BENCH_JUDGE_*');
-  expect(errors[0]!.message).toContain('BENCH_JUDGE_DSH_MODEL');
+  // DSH 目录变化不再触发任何裁判参数检查。
+  expect(validateConfigPatch({}, { BENCH_DSH_ROOT: 'dsh-root', BENCH_DSH_HOME: 'dsh-home', BENCH_JUDGE_DSH_PROVIDER: 'p' })).toEqual([]);
 });
 
 it('遮蔽视图只暴露密钥键是否已配置，并按merge语义标记被OS环境覆盖的键', () => {

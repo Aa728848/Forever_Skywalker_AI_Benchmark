@@ -3,8 +3,7 @@ import { join, resolve } from 'node:path';
 import { tasks } from '@fsa/catalog';
 import { difficulties, difficultyLabels } from '@fsa/contracts';
 import { repositoryRoot } from '../../../packages/tasks/src/index.ts';
-import { JudgeUnavailableError } from '@fsa/judge';
-import { discoverDshModels, dshJudgeOptionsFromEnvironment, dshPresetLabels, dshWorkspacePermissionLabels, resolveDshPreset, resolveDshWorkspacePermission } from '@fsa/evaluation';
+import { discoverDshModels, dshPresetLabels, dshWorkspacePermissionLabels, resolveDshPreset, resolveDshWorkspacePermission } from '@fsa/evaluation';
 
 export interface LauncherIO {
   ask(prompt: string): Promise<string | null>;
@@ -90,16 +89,6 @@ async function selectTasks(io: LauncherIO, single = false): Promise<string[]> {
   })), [smokeTask], !single);
 }
 
-function describeJudge(io: LauncherIO, env: NodeJS.ProcessEnv): void {
-  try {
-    const config = dshJudgeOptionsFromEnvironment(env);
-    io.say(`DSH 评分 Agent：${config.provider} / ${config.model}；思考：${config.reasoningEffort}；每题两轮独立会话。`);
-  } catch (error) {
-    if (!(error instanceof JudgeUnavailableError)) throw error;
-    io.say(`裁判：${error.message} 完整质量分和总分将保持待定。可运行 pnpm bench judge-setup 选择评分模型。`);
-  }
-}
-
 /** 仅供复制到 PowerShell；实际执行始终传 argv 数组，不执行这个字符串。 */
 export function displayLaunchCommand(plan: LaunchPlan): string {
   return ['pnpm', plan.command, ...plan.args.map(value => `'${value.replaceAll("'", "''")}'`)].join(' ');
@@ -168,7 +157,7 @@ async function dshPlan(io: LauncherIO, env: NodeJS.ProcessEnv, discover: typeof 
   const repeat = await integer(io, '每种组合重复次数', 1, 1, 20);
   const minutes = await integer(io, '每次作答限时（分钟）', 20, 1, 1440);
   const maxTokens = await integer(io, '每次模型请求的输出 Token 上限（不是整题总量）', 16384, 1, Number.MAX_SAFE_INTEGER);
-  const [measure] = await choose(io, '性能测量', [{ id: 'yes', label: '开启配对测量' }, { id: 'no', label: '跳过（完整质量分待定）' }], ['yes']);
+  const [measure] = await choose(io, '性能测量', [{ id: 'yes', label: '开启配对测量' }, { id: 'no', label: '跳过（不影响分数）' }], ['yes']);
   const output = await directory(io, '报告父目录', env.BENCH_DSH_REPORT_DIR || join(repositoryRoot, 'data', 'experiments'));
   const plan: LaunchPlan = { command: 'dsh:compare', args: [
     '--provider', providerId, '--model', modelId, '--presets', presets.join(','), '--modes', modes.join(','),
@@ -177,11 +166,10 @@ async function dshPlan(io: LauncherIO, env: NodeJS.ProcessEnv, discover: typeof 
   ] };
   io.say('\n阶段 5/5：核对计划。');
   io.say(`作答：${providerId} / ${modelId}\n模式：${presets.map(id => dshPresetLabels[id as keyof typeof dshPresetLabels]).join('、')}\n思考：${modes.join('、')}\n工作区权限：${dshWorkspacePermissionLabels[workspacePermission as keyof typeof dshWorkspacePermissionLabels]}\n题目：${taskIds.join('、')}\n总计：${taskIds.length} 题 × ${presets.length} 模式 × ${modes.length} 思考等级 × ${repeat} 次 = ${taskIds.length * presets.length * modes.length * repeat} 次作答。\n每次限时 ${minutes} 分钟；每请求输出上限 ${maxTokens} Token。\n报告父目录：${output}\n每次实验会在该目录建立时间戳子目录，并保存 report.md、experiment.json、evidence.json.gz。\n正常结束后保留报告和压缩证据，清理本次临时作答数据。`);
-  describeJudge(io, env);
   io.say(`可复制的命令：\n${displayLaunchCommand(plan)}`);
   const [action] = await choose(io, '接下来', [
     { id: 'check', label: '仅检查配置（不作答、不调用模型）' },
-    { id: 'run', label: '开始测评（调用作答模型及已配置裁判）' },
+    { id: 'run', label: '开始测评（调用作答模型）' },
     { id: 'again', label: '重新选择参数' },
   ], ['check']);
   if (action === 'again') return dshPlan(io, env, async () => catalog);
@@ -198,11 +186,9 @@ export async function selectLaunchPlan(io: LauncherIO, env: NodeJS.ProcessEnv = 
       { id: 'submit', label: '提交其他 AI 已完成的作答' },
       { id: 'web', label: '打开网页/API 服务' },
       { id: 'status', label: '检查 Linux 容器环境' },
-      { id: 'judge', label: '设置裁判模型（DSH 供应商/模型，写入 .env）' },
       { id: 'setup', label: '补齐 .env 环境配置' },
     ], ['dsh']);
     if (mode === 'dsh') return await dshPlan(io, env, discover);
-    if (mode === 'judge') return { command: 'bench', args: ['judge-setup'] };
     if (mode === 'setup') return { command: 'setup', args: [] };
     if (mode === 'web') {
       io.say('将启动网页 http://127.0.0.1:4317 和 API；保持窗口运行，Ctrl+C 停止。');
@@ -218,9 +204,8 @@ export async function selectLaunchPlan(io: LauncherIO, env: NodeJS.ProcessEnv = 
       return confirm === 'yes' ? { command: 'task:export', args: [taskId!, destination] } : null;
     }
     const key = await textInput(io, '本次作答标识（重复提交同一作答请用相同标识）', `${taskId}-${stamp}`);
-    const [measure] = await choose(io, '性能测量', [{ id: 'yes', label: '开启' }, { id: 'no', label: '跳过（完整质量分待定）' }], ['yes']);
-    describeJudge(io, env);
-    io.say(`将冻结 ${destination}，以 Linux 容器验证 ${taskId} 并调用已配置的裁判。`);
+    const [measure] = await choose(io, '性能测量', [{ id: 'yes', label: '开启' }, { id: 'no', label: '跳过（不影响分数）' }], ['yes']);
+    io.say(`将冻结 ${destination}，以 Linux 容器验证 ${taskId} 并按受控执行结果评分。`);
     const [confirm] = await choose(io, '确认提交', [{ id: 'no', label: '取消' }, { id: 'yes', label: '提交并评分' }], ['no']);
     return confirm === 'yes' ? { command: 'bench', args: ['submit', taskId!, destination, '--key', key, '--profile', 'linux-container', measure === 'yes' ? '--measure' : '--no-measure'] } : null;
   } catch (error) {

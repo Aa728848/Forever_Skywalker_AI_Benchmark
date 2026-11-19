@@ -35,7 +35,7 @@ pnpm container:trial --all --alternatives
 
 ## 单次作答使用容器
 
-构建成功后脚本会自动将真实 image/imageDigest 和 linux-container 档案写入本项目 `.env`，保留原来的提交令牌及裁判配置。手动核对时，三个字段应为：
+构建成功后脚本会自动将真实 image/imageDigest 和 linux-container 档案写入本项目 `.env`，保留原来的提交令牌及其它配置。手动核对时，三个字段应为：
 
 ```dotenv
 BENCH_PROFILE=linux-container
@@ -57,6 +57,6 @@ CLI 提交可以显式传 `--profile linux-container --image <实际镜像ID> --
 - 每条执行结果必须有 `isolation=container`、实际运行时与镜像信息。
 - 超时与取消必须回收容器本体；不能仅结束 Docker CLI。
 - 样本、命令、退出原因与文件摘要保留在 `data/` 的运行档案。
-- 即使容器实跑通过，未经题目/静态/性能校准及独立评审的结果仍不能标为正式成绩。
+- 即使容器实跑通过，未经题目与性能环境校准的结果仍不能标为正式成绩。
 
 候选执行容器采用网络关闭、CPU/内存/PID 上限、只读根文件系统与检查挂载、非 root 身份、临时可写目录和降权配置。隐藏检查在运行时仍可能被候选代码读取；当前不能宣称它们在同一进程内物理保密。

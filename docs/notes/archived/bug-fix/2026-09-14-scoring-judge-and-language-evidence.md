@@ -1,6 +1,8 @@
 # Agent Note: 修复评分门槛与独立裁判证据链，补齐三语言语法分析
 
-Status: implemented
+Status: archived
+
+> 2026-11-19 起本项目移除了代码质量分、裁判与静态客观分，本笔记描述的机制已不存在，仅作历史记录。现行决策见 [移除代码质量分与裁判](../../implemented/architecture/2026-11-19-remove-quality-and-judge.md)。
 
 ## Problem
 

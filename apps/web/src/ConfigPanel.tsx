@@ -57,19 +57,6 @@ const groups: Array<{ title: string; caption: string; fields: FieldSpec[] }> = [
     ],
   },
   {
-    title: '裁判',
-    caption: '独立评分 Agent 的模型与预算；未配置时质量分保持待定，不会用假设分补齐。',
-    fields: [
-      { key: 'BENCH_JUDGE_DSH_PROVIDER', label: '裁判供应商', kind: 'provider', hint: '与作答供应商相互独立。' },
-      { key: 'BENCH_JUDGE_DSH_MODEL', label: '裁判模型', kind: 'model', providerKey: 'BENCH_JUDGE_DSH_PROVIDER' },
-      { key: 'BENCH_JUDGE_DSH_REASONING_EFFORT', label: '裁判思考等级', kind: 'effort', providerKey: 'BENCH_JUDGE_DSH_PROVIDER', fallback: 'default', hint: '两轮会话使用同一等级。' },
-      { key: 'BENCH_JUDGE_DSH_MAX_TOKENS', label: '每轮输出上限', kind: 'integer', fallback: '16384', hint: '含思考的 Token 上限，正整数。' },
-      { key: 'BENCH_JUDGE_DSH_TIMEOUT_MS', label: '单轮超时（毫秒）', kind: 'integer', fallback: '300000', hint: '不能超过一小时（3600000）。' },
-      { key: 'BENCH_JUDGE_PROMPT_VERSION', label: '提示版本', kind: 'text', fallback: 'dsh-review-v1', hint: '改动提示词时才需要新版本号。' },
-      { key: 'BENCH_JUDGE_TOKEN', label: '裁判令牌', kind: 'secret', hint: '保存后不再回显；留空表示不修改。' },
-    ],
-  },
-  {
     title: '目录与预算',
     caption: '报告根决定报告中心读哪里；提交目录决定正式提交入口是否可用。',
     fields: [

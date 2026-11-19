@@ -19,7 +19,6 @@ interface VariantReport {
   variant: 'defect' | 'reference' | 'alternative';
   classification: string;
   functional: number | null;
-  quality: number | null;
   total: number | null;
   criticalPassed: boolean | null;
   failed: string[];
@@ -61,7 +60,6 @@ function summarize(variant: VariantReport['variant'], expected: string[], result
     candidateTreeHash: result.candidateTreeHash,
     classification: result.classification,
     functional: score?.functional ?? null,
-    quality: score?.quality ?? null,
     total: score?.total ?? null,
     criticalPassed: score?.criticalPassed ?? null,
     failed,
@@ -111,7 +109,7 @@ for (const taskId of pilots) {
         patchApplied = applied.exitCode === 0;
         if (!patchApplied) {
           report.phases.push({
-            variant, classification: 'patch-failed', functional: null, quality: null, total: null, criticalPassed: null,
+            variant, classification: 'patch-failed', functional: null, total: null, criticalPassed: null,
             failed: [], missing: [], expectedDetectors: [],
             matchesDeclaredDetectors: false, durationMs: 0, phaseDurations: [], peakRssBytes: [],
             reusedExecution: false, referencePatchApplied: false, error: applied.stderr.trim() || '参考补丁应用失败',
@@ -128,13 +126,13 @@ for (const taskId of pilots) {
     const defect = report.phases.find(phase => phase.variant === 'defect');
     const reference = report.phases.find(phase => phase.variant === 'reference');
     const alternative = report.phases.find(phase => phase.variant === 'alternative');
-    const referencePassed = reference?.classification === 'passed' && reference.functional === 50 && reference.criticalPassed === true;
-    const alternativePassed = !args.values.alternatives || (alternative?.classification === 'passed' && alternative.functional === 50 && alternative.criticalPassed === true);
+    const referencePassed = reference?.classification === 'passed' && reference.functional === 100 && reference.criticalPassed === true;
+    const alternativePassed = !args.values.alternatives || (alternative?.classification === 'passed' && alternative.functional === 100 && alternative.criticalPassed === true);
     const defectBlocked = defect !== undefined && defect.classification === 'check-failed' && defect.functional !== null;
     report.ok = referencePassed && alternativePassed && defectBlocked && (defect?.matchesDeclaredDetectors ?? false);
     report.note = [
-      referencePassed ? '' : '参考补丁未全部通过或缺少完整的 50/50 可用验证分',
-      alternativePassed ? '' : '替代实现未全部通过或缺少完整的 50/50 可用验证分',
+      referencePassed ? '' : '参考补丁未全部通过或缺少完整的 100/100 分',
+      alternativePassed ? '' : '替代实现未全部通过或缺少完整的 100/100 分',
       defectBlocked ? '' : '缺陷候选未被拦住',
       defect?.matchesDeclaredDetectors ? '' : '缺陷失败项与声明的检出项不一致',
     ].filter(Boolean).join('；');
@@ -151,8 +149,8 @@ for (const taskId of pilots) {
   const defect = defectPhase?.classification ?? '-';
   const reference = referencePhase?.classification ?? '-';
   const alternativePhase = report.phases.find(phase => phase.variant === 'alternative');
-  const alternativeText = args.values.alternatives ? `，替代=${alternativePhase?.classification ?? '-'}（可用验证 ${alternativePhase?.functional ?? '未取得'}/50）` : '';
-  console.log(`${report.ok ? '通过' : '不通过'} ${taskId}：缺陷=${defect}（可用验证 ${defectPhase?.functional ?? '未取得'}/50），参考=${reference}（可用验证 ${referencePhase?.functional ?? '未取得'}/50）${alternativeText}${report.note === '' ? '' : `（${report.note}）`}`);
+  const alternativeText = args.values.alternatives ? `，替代=${alternativePhase?.classification ?? '-'}（可用验证 ${alternativePhase?.functional ?? '未取得'}/100）` : '';
+  console.log(`${report.ok ? '通过' : '不通过'} ${taskId}：缺陷=${defect}（可用验证 ${defectPhase?.functional ?? '未取得'}/100），参考=${reference}（可用验证 ${referencePhase?.functional ?? '未取得'}/100）${alternativeText}${report.note === '' ? '' : `（${report.note}）`}`);
 }
 
 const okCount = reports.filter(report => report.ok).length;

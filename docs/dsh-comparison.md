@@ -6,7 +6,7 @@
 pnpm dsh:compare --model <模型ID>
 ```
 
-自动完成：导出独立题目目录 → 创建全新 DSH SDK 会话 → 应用 DSH 预设、模型和思考等级 → 等待明确完成 → Linux 验证与质量评分 → 保存报告及压缩证据 → 清理本次临时数据。默认标准预设、CACHE-04、Off/High 各一次。真实运行会调用作答模型，以及已配置的裁判。
+自动完成：导出独立题目目录 → 创建全新 DSH SDK 会话 → 应用 DSH 预设、模型和思考等级 → 等待明确完成 → Linux 容器内受控验证与评分 → 保存报告及压缩证据 → 清理本次临时数据。默认标准预设、CACHE-04、Off/High 各一次。真实运行只调用作答模型。
 
 指定一种预设、模型、思考等级和报告位置：
 
@@ -54,11 +54,11 @@ pnpm dsh:compare --provider gateway-b --model "same-model" --preset standard --r
 
 两个命令分别使用对应 Provider ID，模型 ID 相同不会跨供应商匹配。上述ID须换成自己的实际配置。
 
-评分由独立 DSH 评分 Agent 完成，与作答模型独立。`BENCH_DSH_ROOT/HOME/PROFILE/WORKSPACE_PERMISSION` 沿用作答 DSH 链；评分模型单独设置 `BENCH_JUDGE_DSH_PROVIDER`、`BENCH_JUDGE_DSH_MODEL`、`BENCH_JUDGE_DSH_REASONING_EFFORT`、`BENCH_JUDGE_DSH_MAX_TOKENS` 与 `BENCH_JUDGE_DSH_TIMEOUT_MS`。每轮是新的 DSH session，默认无工具并使用 `read-only` 建议权限。HTTP `BENCH_JUDGE_*` 旧入口不再是自动评分默认路径。完整示例见 [裁判供应商配置](judge-providers.md)。
+评分只来自容器内的受控验证（满分 100，见 [评分标准](scoring.md)），不调用任何模型。
 
 若使用自定义提供方，请保证 SDK profile 注册了该路由及其配置；Web 中存在的路由不会自动复制到 SDK profile。思考等级由对应适配器校验。保持 `BENCH_DSH_PROFILE=sdk`，通过预设选择极简模式，不要混淆 `minimal` 预设与另一套 `sdk-minimal` 启动配置。
 
-先只检查本地文件、SDK 可加载性、固定 Linux 镜像和裁判参数：
+先只检查本地文件、SDK 可加载性和固定 Linux 镜像：
 
 ```powershell
 pnpm dsh:compare --model <模型ID> --check
@@ -77,7 +77,7 @@ pnpm dsh:compare --model <模型ID> --presets standard,ptc,minimal,cordis --reas
 # 标准预设，三种思考等级，两个复杂任务，每组每题三次，共 18 次作答。
 pnpm dsh:compare --model <模型ID> --preset standard --tasks API-04,GRAPH-04 --modes off,high,max --repeat 3
 
-# 先验证功能；跳过性能测量会使完整代码质量分保持待定。
+# 跳过性能采样（只留档，不影响分数）。
 pnpm dsh:compare --model <模型ID> --no-measure
 ```
 
@@ -91,7 +91,7 @@ pnpm dsh:compare --model <模型ID> --no-measure
 
 - `report.md`：中文模式对比。
 - `experiment.json`：完整实验配置、逐次结果、状态及归档摘要。
-- `evidence.json.gz`：压缩 JSON 证据，包含最终作答代码（包括失败/取消的代码）、冻结 RunStore、实际检查、评分与评审材料、各组选择及分级汇总。每文件记录相对路径、Base64 内容、字节数与 SHA-256，可独立解压复核。
+- `evidence.json.gz`：压缩 JSON 证据，包含最终作答代码（包括失败/取消的代码）、冻结 RunStore、实际检查、评分、各组选择及分级汇总。每文件记录相对路径、Base64 内容、字节数与 SHA-256，可独立解压复核。
 
 例如未指定 `--output` 时，Windows 默认目录是：
 
@@ -105,13 +105,13 @@ C:\\Users\\A\\Documents\\ChatGPT\\Forever_Skywalker_AI_Benchmark\\data\\experime
 
 SDK 回收未确认或报告写入/校验失败时，记录 `cleanup.state=retained` 并打印临时路径，保留可恢复数据，不冒报清理完成。正常失败作答和正常取消仍会归档清理。DSH 原有 home 的配置、凭据与历史会话保留；DSH 自身可能维护 profile 配置或迁移旧凭据，这些属于应用配置，不作为本次运行目录删除。
 
-- 对比表：每个“预设 × 思考等级”组合的计划数、完成数、已评分数、验证通过数、可用/质量/总均分，以及每次作答的结束原因和耗时。
+- 对比表：每个“预设 × 思考等级”组合的计划数、完成数、已评分数、验证通过数、均分（/100）及计入行数，以及每次作答的结束原因和耗时。
 - 核心题和来源集成题分开统计。表中是所选题目试评均分，不代替四级加权综合成绩。
 - 所有预定作答都保留。未完成、超时、取消和接口失败不会假报完成；没有验证的分数保持 `null`。同一组有缺测时不只平均成功项。
 - 压缩证据内 `summaries/` 的 `*-selection.json` 和 `*-summary.json` 沿用原四级评分与集成题单列规则；缺少等级题目仍为待定。
-- 不混合不同执行环境、裁判参数或裁判返回模型。SDK 仅公开消息归属路由，尚无可靠的供应商实际响应版本与完整费用汇总，因此 `responseModels: []`、`usage: null`，不以请求参数或文本长度冒充证据。
+- 不混合不同执行环境或评分规则。SDK 仅公开消息归属路由，尚无可靠的供应商实际响应版本与完整费用汇总，因此 `responseModels: []`、`usage: null`，不以请求参数或文本长度冒充证据。
 - `default` 和 `off` 是独立实验组；default 作答的 `solver.requestedModel.reasoningEffort` 为 `null`，表示未传该参数。预设指纹仅标识预设内容，不冒充实际思考深度；供应商默认配置应在实验期间保持固定。
 
 当前通过 SDK 调用原始四种 Agent 预设，未自动化 `/plan` 的人工审批实验。Linux 隔离用于评分，DSH 作答运行在 Windows 本机。SDK close 的验收范围为拥有的运行时，不能声称强制退出后所有脱离工具进程都已回收。
 
-平台仍按单机单写者使用；实验运行时不从其它 CLI/API 同时提交或重评。题库难度、评分阈值和真实模型/裁判仍待校准；脚本模拟验收不是模型成绩。
+平台仍按单机单写者使用；实验运行时不从其它 CLI/API 同时提交或重评。题库难度与评分阈值仍待校准；脚本模拟验收不是模型成绩。

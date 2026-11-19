@@ -14,7 +14,7 @@
 | GRAPH-04近似错误修复 | 3/3目标检出 | [report.json](../../data/task-mutations/GRAPH-04/2026-09-14T10-51-31-714Z/report.json) |
 | 两题受控试跑 | 2/2通过，参考均50/50，缺陷精确拦截 | [report.json](../../data/trials/2026-09-14T10-59-32-198Z/report.json) |
 
-旧题审查快照：data/quality-audit/before-upgrade.json。具体判断和仍需强化的题目见 [质量审查](../task-quality-review.md)；8供应商参数、模型限制和官方出处见 [裁判配置](../judge-providers.md)。
+旧题审查快照：data/quality-audit/before-upgrade.json。具体判断和仍需强化的题目见 [质量审查](../task-quality-review.md)；8供应商参数、模型限制和官方出处见 裁判配置（已删除）。
 
 反例只在已确认通过的参考实现上施加预声明局部错误，必须取得完整检查结果并命中目标断言；启动/编译/超时/缺测不提升检出率。其它已声明断言的额外失败原样保留，不自动改写目标。
 

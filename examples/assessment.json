@@ -36,50 +36,6 @@
       ]
     }
   },
-  "quality": {
-    "simplicity": {
-      "objective": {
-        "score": 80,
-        "evidence": [
-          "demo-static"
-        ]
-      },
-      "review": {
-        "score": 80,
-        "evidence": [
-          "demo-review"
-        ]
-      }
-    },
-    "maintainability": {
-      "objective": {
-        "score": 80,
-        "evidence": [
-          "demo-static"
-        ]
-      },
-      "review": {
-        "score": 80,
-        "evidence": [
-          "demo-review"
-        ]
-      }
-    },
-    "decoupling": {
-      "objective": {
-        "score": 80,
-        "evidence": [
-          "demo-static"
-        ]
-      },
-      "review": {
-        "score": 80,
-        "evidence": [
-          "demo-review"
-        ]
-      }
-    }
-  },
   "criticalChecks": [
     {
       "id": "demo-critical",
@@ -94,16 +50,6 @@
       "id": "demo-test",
       "kind": "test",
       "summary": "示例夹具：假设各可用检查获得 90 分；不是实际候选运行结果。"
-    },
-    {
-      "id": "demo-static",
-      "kind": "static",
-      "summary": "示例夹具：假设静态检查获得 80 分。"
-    },
-    {
-      "id": "demo-review",
-      "kind": "review",
-      "summary": "示例夹具：假设独立评审获得 80 分；未调用模型。"
     }
   ]
 }

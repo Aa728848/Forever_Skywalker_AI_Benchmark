@@ -2,11 +2,11 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import Fastify, { type FastifyReply } from 'fastify';
 import { tasks, requireTask } from '@fsa/catalog';
-import { AssessmentSchema, HumanReviewSchema, RunSelectionSchema, RunSubmissionSchema, type Assessment, type HumanReview, type PreviewReport, type RunSelection, type RunSubmission } from '@fsa/contracts';
+import { AssessmentSchema, RunSelectionSchema, RunSubmissionSchema, type Assessment, type PreviewReport, type RunSelection, type RunSubmission } from '@fsa/contracts';
 import { AttemptExistsError, IdempotencyConflictError } from '@fsa/runs';
 
 import { createRunStore, defaultRunRoot } from '@fsa/runs';
-import { createQualityProvider, discoverDshPresets, dshJudgeOptionsFromEnvironment, summarizeRuns } from '@fsa/evaluation';
+import { createEvidenceProvider, discoverDshPresets, summarizeRuns } from '@fsa/evaluation';
 import { probeContainerRuntime, requirePinnedImage } from '@fsa/executor';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { scoreAssessment } from '@fsa/core';
@@ -110,7 +110,7 @@ export function buildApp(databasePath = ':memory:', options: AppOptions = {}) {
   const runs = openRunEntry({
     runRoot,
     config,
-    qualityProvider: env => createQualityProvider({ env, ...(measureOverride === undefined ? {} : { measurePerformance: measureOverride }) }),
+    evidenceProvider: env => createEvidenceProvider({ env, ...(measureOverride === undefined ? {} : { measurePerformance: measureOverride }) }),
     ...(options.submissionsRoot === undefined ? {} : { submissionsRoot: options.submissionsRoot }),
     ...(options.runToken === undefined ? {} : { token: options.runToken }),
     ...(options.profile === undefined ? {} : { profile: options.profile }),
@@ -148,9 +148,6 @@ export function buildApp(databasePath = ':memory:', options: AppOptions = {}) {
     const expected = Buffer.from(runToken);
     return actual.length === expected.length && timingSafeEqual(actual, expected);
   };
-  const judgeConfigured = (): boolean => {
-    try { dshJudgeOptionsFromEnvironment(config.current()); return true; } catch { return false; }
-  };
   let isolationProbe = { available: false, reason: '未请求 Linux 容器档案。', checkedAt: 0, profile: 'local' };
   const probeIsolation = () => {
     const profile = runs.profile();
@@ -176,8 +173,6 @@ export function buildApp(databasePath = ':memory:', options: AppOptions = {}) {
     runProfile: runs.profile(),
     isolatedExecution: probeIsolation().available,
     isolationStatus: probeIsolation().reason,
-    judgeConnected: false,
-    judgeConfigured: judgeConfigured(),
   }));
   app.get('/api/tasks', () => tasks);
   app.get('/api/previews', () => store.list());
@@ -291,16 +286,6 @@ export function buildApp(databasePath = ':memory:', options: AppOptions = {}) {
     if (!authorized(request.headers['x-bench-token'])) return reply.code(401).send({ error: '重试操作需要有效令牌。' });
     try { return await runs.retry(request.params.runId, request.params.attemptId); }
     catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : '重试失败。' }); }
-  });
-  app.post<{ Params: { runId: string; attemptId: string } }>('/api/runs/:runId/:attemptId/review', async (request, reply) => {
-    if (!authorized(request.headers['x-bench-token'])) return reply.code(401).send({ error: '重新评审需要有效令牌。' });
-    try { return await runs.review(request.params.runId, request.params.attemptId); }
-    catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : '评审失败。' }); }
-  });
-  app.post<{ Params: { runId: string; attemptId: string }; Body: HumanReview }>('/api/runs/:runId/:attemptId/human-review', { schema: { body: HumanReviewSchema } }, async (request, reply) => {
-    if (!authorized(request.headers['x-bench-token'])) return reply.code(401).send({ error: '人工复核需要有效令牌。' });
-    try { return await runs.review(request.params.runId, request.params.attemptId, request.body); }
-    catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : '复核失败。' }); }
   });
   app.get<{ Params: { runId: string; attemptId: string } }>('/api/runs/:runId/:attemptId/report', (request, reply) => {
     let body: string;

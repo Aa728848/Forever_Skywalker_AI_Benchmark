@@ -7,8 +7,6 @@ import { pathToFileURL } from 'node:url';
 import { repositoryRoot } from '../packages/tasks/src/index.ts';
 import { tasks } from '../packages/catalog/src/index.ts';
 import { probeContainerRuntime, requirePinnedImage } from '../packages/executor/src/index.ts';
-import { JudgeUnavailableError } from '../packages/judge/src/index.ts';
-import { dshJudgeOptionsFromEnvironment } from '../packages/evaluation/src/dsh-judge.ts';
 import { createLiveStreamWriter, livePhaseLine, runDshComparison, validateComparison, type DshComparisonOptions } from '../packages/evaluation/src/dsh-comparison.ts';
 import { checkDshInstallation, checkDshPresetAssets, resolveDshPreset, resolveDshWorkspacePermission } from '../packages/evaluation/src/dsh.ts';
 import { cleanupComparisonScratch, createComparisonScratch } from '../packages/evaluation/src/comparison-artifacts.ts';
@@ -29,9 +27,9 @@ pnpm dsh:compare --model <模型 ID> --check
 --reasoning default 沿用供应商/模型默认值，省略思考参数；未声明推理等级的模型使用此项。default 不等同 off。
 --workspace-permission read-only|workspace-write|danger-full-access 设置 DSH 工作区文件权限，默认 workspace-write。权限会写入 experiment.json。
 --all 选择全部已具备题目包的题，不能与 --tasks 同时使用。
---check 只核对本地文件、容器和裁判参数；不启动 DSH、不调用模型。
---minutes / --max-tokens 调整作答预算；--no-measure 跳过性能采样（完整质量分保持待定）。
---concurrency <1-8> 同时推进的作答数，默认 1（串行）。3 可让作答、容器验证与裁判评分重叠进行。
+--check 只核对本地文件与容器；不启动 DSH、不调用模型。
+--minutes / --max-tokens 调整作答预算；--no-measure 跳过性能采样（只留档，不影响分数）。
+--concurrency <1-8> 同时推进的作答数，默认 1（串行）。多路并行可让作答与容器验证重叠进行。
   实测 55 题串行约 259 分钟（作答 46%、验证与评分 54%），并行后两者不再互相等待。
 --experiment-id <id> 用固定标识认领报告目录（<报告根>/<id>），已存在即拒绝，绝不覆盖已有实验；省略时沿用时间戳+随机后缀。
 --resume <id> 续跑既有实验：只补跑未完成/出错的行，已完成的作答与分数原样保留。
@@ -41,7 +39,7 @@ pnpm dsh:compare --model <模型 ID> --check
 令牌或租约不符时在作答前拒绝执行。手工运行时不需要该参数。
 输出目录只保留报告及压缩证据；其余本次临时数据在报告确认保存后清理。
 DSH 配置：BENCH_DSH_ROOT、BENCH_DSH_HOME、BENCH_DSH_PROFILE、BENCH_DSH_PROVIDER、BENCH_DSH_MODEL、BENCH_DSH_PRESETS、BENCH_DSH_REASONING_EFFORT、BENCH_DSH_WORKSPACE_PERMISSION、BENCH_DSH_REPORT_DIR。
-真实运行会调用 DSH 已配置的作答模型，以及本项目已配置的裁判。Ctrl+C 停止当前实验。`;
+真实运行会调用 DSH 已配置的作答模型；成绩只来自容器内的受控验证。Ctrl+C 停止当前实验。`;
 
 /** --experiment-id 的形状：单层目录名，不接受分隔符或前导点。 */
 const experimentIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -160,13 +158,7 @@ try {
       const runtime = probeContainerRuntime({ captureDir, timeoutMs: 5000 });
       requirePinnedImage(runtime, options.image, options.imageDigest, { captureDir, timeoutMs: 5000 });
     } finally { cleanupComparisonScratch(preflight); }
-    let judgeMessage = '裁判未配置：可用验证正常评分，完整质量分和总分待定。';
-    try {
-      const config = dshJudgeOptionsFromEnvironment();
-      judgeMessage = `DSH 评分 Agent：${config.provider} / ${config.model}；思考 ${config.reasoningEffort}；每题两轮独立会话。`;
-    } catch (error) { if (!(error instanceof JudgeUnavailableError)) throw error; }
     console.log(`DSH ${installation.version}；作答：${options.provider} / ${options.model}；预设 ${options.presets.join('、')}；思考 ${options.modes.join('、')}；共 ${options.taskIds.length * options.presets.length * options.modes.length * options.repeats} 次。`);
-    console.log(judgeMessage);
     if (values.check) {
       for (const asset of checkDshPresetAssets(options.dshRoot, options.presets)) console.log(`预设资产就绪：${asset}`);
       console.log('本地预检通过（含预设挂载前置条件）；DSH 供应商连接、认证及实际作答尚未验证。模型调用：0。');

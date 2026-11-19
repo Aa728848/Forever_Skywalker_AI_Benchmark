@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyReferencePatch, exportWorkspace, readManifest } from '@fsa/tasks';
 import { createEnvelope, createRunStore, digestTree, readRunEvents, submissionBaseline } from '@fsa/runs';
 import type { SubmissionEnvelope } from '@fsa/contracts';
-import { classifyExecution, executeAttempt, listRunStatuses, maximumPhaseOutputBytes, readExecutionScore, readRunStatus, reviewCompletedAttempt, runPhase, staticObjectiveFor, verifySubmission } from './index.ts';
+import { classifyExecution, executeAttempt, listRunStatuses, maximumPhaseOutputBytes, readExecutionScore, readRunStatus, runPhase, verifySubmission } from './index.ts';
 
 const taskId = 'CACHE-04';
 
@@ -198,7 +198,7 @@ describe('冻结快照执行', () => {
       expect(reference.classification).toBe('passed');
       expect(reference.checks.every(check => check.status === 'passed')).toBe(true);
       const referenceScore = readExecutionScore(join(storeRoot, taskId, patchedEnvelope.runId, patchedEnvelope.attemptId));
-      expect(referenceScore).toMatchObject({ mode: 'local', functional: 50, quality: null, total: null, criticalPassed: true, thresholdMet: null });
+      expect(referenceScore).toMatchObject({ mode: 'local', functional: 100, total: 100, criticalPassed: true, thresholdMet: true });
       expect(referenceScore?.groups.map(group => group.score)).toEqual([100, 100, 100, 100, 100]);
     } finally {
       for (const directory of [storeRoot, candidate, patched]) rmSync(directory, { recursive: true, force: true });
@@ -307,15 +307,14 @@ describe('提交入口自动触发验证', () => {
       expect(events[2]?.payload).toMatchObject({ isolation: 'none' });
       expect(events[3]?.payload).toMatchObject({ phase: 'public' });
 
-      // 正式评分：可用验证分项由执行结果算出，质量缺失时总分待定
+      // 正式评分只由执行结果算出：缺陷起始版本的每组都有失败的关键项，因此整组记 0。
       const score = readExecutionScore(first.submission.directory);
-      expect(score).toMatchObject({ mode: 'local', quality: null, total: null, criticalPassed: false, thresholdMet: false });
-      // 有检查未通过即判 check-failed：可用验证分记 0（不再按比例给部分分）。
+      expect(score).toMatchObject({ mode: 'local', total: 0, criticalPassed: false, thresholdMet: false });
       // 分组明细仍如实记录通过情况，便于定位是哪几项没过；总权重取自 manifest。
       const boundaryWeight = readManifest(taskId).checks.filter(check => check.group === 'boundary').reduce((sum, check) => sum + check.weight, 0);
       expect(score?.groups.find(group => group.group === 'boundary')).toMatchObject({ weightTotal: boundaryWeight });
       expect(score?.functional).toBe(0);
-      expect(status.scoring).toMatchObject({ mode: 'local', total: null, quality: null });
+      expect(status.scoring).toMatchObject({ mode: 'local', total: 0 });
       expect(status.scoring.functional).toBe(score?.functional);
 
       // 重复完成事件：不得重跑检查
@@ -350,130 +349,59 @@ describe('提交入口自动触发验证', () => {
       expect(status.phase).toBe('frozen');
       expect(status.classification).toBeNull();
       expect(status.knownFailures).toEqual([]);
-      expect(status.scoring).toEqual({ mode: 'pending', functional: null, quality: null, total: null, reason: '尚未取得受控执行结论，总分待定。' });
+      expect(status.scoring).toEqual({ mode: 'pending', functional: null, total: null, reason: '尚未取得受控执行结论，总分待定。' });
     } finally {
       for (const directory of [storeRoot, candidate]) rmSync(directory, { recursive: true, force: true });
     }
   });
 });
 
-describe('质量证据接入执行档案', () => {
-  it('评估失败保留执行结论，显式补评保留旧分数且不重跑候选', async () => {
-    const storeRoot = tempDirectory('fsa-quality-store-');
-    const candidate = tempDirectory('fsa-quality-candidate-');
+describe('附加证据接入执行档案', () => {
+  it('附加证据失败不影响执行结论与分数；成功时留档并只改变成绩性质', async () => {
+    const storeRoot = tempDirectory('fsa-evidence-store-');
+    const candidate = tempDirectory('fsa-evidence-candidate-');
     try {
       exportWorkspace(taskId, candidate);
       const store = createRunStore(storeRoot);
       const envelope = createEnvelope(taskId, candidate);
       const first = await verifySubmission({
         store, taskId, envelope, candidateDirectory: candidate, submittedBy: 'test',
-        qualityProvider: async context => {
+        evidenceProvider: async context => {
           expect(context.frozenDirectory).toBe(join(storeRoot, taskId, envelope.runId, envelope.attemptId, 'candidate'));
           expect(context.execution.checks.length).toBeGreaterThan(0);
-          throw new Error('评审端点不可用');
+          throw new Error('性能采样不可用');
         },
       });
       expect(first.execution.classification).toBe('check-failed');
-      expect(first.execution.notes.join(' ')).toContain('评审端点不可用');
-      const originalScore = readFileSync(join(first.submission.directory, 'execution', 'score.json'), 'utf8');
-      const score = await reviewCompletedAttempt({
-        store, runId: envelope.runId, attemptId: envelope.attemptId,
-        qualityProvider: async context => {
-          const content = JSON.stringify({ score: 80, source: '回归测试证据' });
-          writeFileSync(join(context.artifactDirectory, 'quality-proof.json'), content);
-          return {
-            mode: 'rehearsal',
-            objective: { simplicity: { score: 80, evidence: ['quality-proof'], kind: 'static' } },
-            review: { simplicity: { score: 80, evidence: ['quality-proof'] } },
-            artifacts: [{ id: 'quality-proof', path: 'quality-proof.json', bytes: Buffer.byteLength(content), sha256: createHash('sha256').update(content).digest('hex') }],
-          };
-        },
-      });
-      expect(score).toMatchObject({ mode: 'rehearsal', dimensions: { simplicity: 80 }, total: null });
-      expect(readFileSync(join(first.submission.directory, 'execution', 'score.json'), 'utf8')).toBe(originalScore);
-      expect(readExecutionScore(first.submission.directory)?.dimensions.simplicity).toBe(80);
-      expect(readRunEvents(first.submission.directory).filter(event => event.type === 'execution.started')).toHaveLength(1);
-      expect(readRunEvents(first.submission.directory).filter(event => event.type === 'score.finalized')).toHaveLength(2);
-      expect(readRunStatus(store, envelope.runId, envelope.attemptId).scoring.mode).toBe('rehearsal');
-    } finally {
-      for (const path of [storeRoot, candidate]) rmSync(path, { recursive: true, force: true });
-    }
-  }, 180_000);
-  it('静态规则与评审判决落盘并进入评分，三维齐备即得质量分', async () => {
-    const storeRoot = tempDirectory('fsa-quality-store-');
-    const candidate = tempDirectory('fsa-quality-candidate-');
-    try {
-      exportWorkspace(taskId, candidate);
-      const store = createRunStore(storeRoot);
-      const manifest = readManifest(taskId);
-      const envelope = createEnvelope(taskId, candidate, { idempotencyKey: `quality-${randomUUID()}` });
-      store.submit({ taskId, envelope, candidateDirectory: candidate, submittedBy: 'test' });
-      const dimension = () => ({ score: 80, evidence: ['review-1'] });
-      const review = {
-        schemaVersion: '0.1.0' as const,
-        runId: envelope.runId,
-        attemptId: envelope.attemptId,
-        taskId,
-        rubricVersion: '0.2.0',
-        model: 'bench-judge-1',
-        promptVersion: 'review-v1',
-        dimensions: { simplicity: dimension(), maintainability: dimension(), decoupling: dimension() },
-        notes: ['测试评审'],
-        cost: { calls: 1, inputTokens: 10, outputTokens: 5 },
-        reviewedAt: '2026-01-01T00:00:00.000Z',
-      };
-      const outcome = await executeAttempt({
-        store, runId: envelope.runId, attemptId: envelope.attemptId,
-        staticPolicy: { language: 'typescript', maxDecisionPointsPerFunction: 200, maxFunctionLines: 100000, forbiddenImports: [], evidenceId: 'static-report' },
-        review,
-      });
-      const directory = store.readAttempt(envelope.runId, envelope.attemptId)?.directory ?? '';
-      expect(outcome.artifacts.map(item => item.id)).toContain('static.json');
-      expect(outcome.artifacts.map(item => item.id)).toContain('review.json');
-      expect(outcome.evidenceRefs).toContain('static.json');
-      const types = readRunEvents(directory).map(event => event.type);
-      expect(types).toContain('static.analyzed');
-      expect(types).toContain('review.finished');
-      const score = readExecutionScore(directory);
-      expect(typeof score?.dimensions.simplicity).toBe('number');
-      // 性能维度已移除；维度对象只含三维。
-      expect(Object.keys(score!.dimensions).sort()).toEqual(['decoupling', 'maintainability', 'simplicity']);
-      // 三维都有静态客观分与评审分，质量分因此可以落地——这正是删维的目的：
-      // 不再因为缺少一个度量不到候选代码性能的维度而让总分永远待定。
-      expect(typeof score?.quality).toBe('number');
-      expect(typeof score?.total).toBe('number');
-      expect(score!.total!).toBeGreaterThan(score!.functional!);
-      expect(manifest.taskId).toBe(taskId);
+      expect(first.execution.notes.join(' ')).toContain('性能采样不可用');
+      const failedScore = readExecutionScore(first.submission.directory)!;
+      expect(failedScore.total).toBe(failedScore.functional);
+      expect(failedScore.total).toBeLessThan(100);
+
+      const passing = tempDirectory('fsa-evidence-passing-');
+      try {
+        exportWorkspace(taskId, passing);
+        expect(applyReferencePatch(readManifest(taskId), passing, join(storeRoot, 'patch')).exitCode).toBe(0);
+        const second = await verifySubmission({
+          store, taskId, envelope: createEnvelope(taskId, passing, { idempotencyKey: 'evidence-' + randomUUID() }), candidateDirectory: passing, submittedBy: 'test',
+          evidenceProvider: async context => {
+            const content = JSON.stringify({ samples: [1, 2, 3] });
+            writeFileSync(join(context.artifactDirectory, 'benchmark-proof.json'), content);
+            return {
+              mode: 'rehearsal',
+              artifacts: [{ id: 'benchmark-proof', path: 'benchmark-proof.json', bytes: Buffer.byteLength(content), sha256: createHash('sha256').update(content).digest('hex') }],
+              notes: ['演练证据'],
+            };
+          },
+        });
+        expect(second.execution.artifacts.map(item => item.id)).toContain('benchmark-proof');
+        expect(readExecutionScore(second.submission.directory)).toMatchObject({ mode: 'rehearsal', functional: 100, total: 100, thresholdMet: true });
+        const types = readRunEvents(second.submission.directory).map(event => event.type);
+        expect(types).not.toContain('static.analyzed');
+        expect(types).not.toContain('review.finished');
+      } finally { rmSync(passing, { recursive: true, force: true }); }
     } finally {
       for (const path of [storeRoot, candidate]) rmSync(path, { recursive: true, force: true });
     }
   }, 180_000);
 });
-
-describe('静态客观分的运行时适配', () => {
-  const report = {
-    ruleVersion: '0.1.0',
-    evidenceId: 'static-report',
-    policy: { language: 'typescript' as const, maxDecisionPointsPerFunction: 12, maxFunctionLines: 60, forbiddenImports: [], evidenceId: 'static-report' },
-    files: [],
-    violations: [],
-    scores: { simplicity: 90, maintainability: 80, decoupling: 70 },
-  };
-
-  it('typescript 题把三个 static 维度并入客观证据', () => {
-    const manifest = { ...readManifest('CACHE-04'), runtime: 'typescript' as const };
-    const objective = staticObjectiveFor(manifest, report);
-    expect(objective).toMatchObject({
-      simplicity: { score: 90, kind: 'static', evidence: ['static-report'] },
-      maintainability: { score: 80, kind: 'static' },
-      decoupling: { score: 70, kind: 'static' },
-    });
-  });
-
-  it('非 typescript 题不产出静态客观分，避免用“没有 .ts 文件”的满分冒充质量结论', () => {
-    const manifest = { ...readManifest('CACHE-04'), runtime: 'fsharp' as const };
-    expect(staticObjectiveFor(manifest, report)).toBeNull();
-  });
-});
-
-

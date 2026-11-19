@@ -13,7 +13,6 @@
     "fastify": "5.12.4",
     "@fsa/runs": "workspace:*",
     "@fsa/executor": "workspace:*",
-    "@fsa/evaluation": "workspace:*",
-    "@fsa/judge": "workspace:*"
+    "@fsa/evaluation": "workspace:*"
   }
 }

@@ -2,17 +2,16 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { availableParallelism, arch, platform, totalmem } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { scoreExecution, type QualityEvidence } from '@fsa/core';
-import { analyzeWorkspace, type StaticPolicy, type StaticReport } from '@fsa/static';
+import { scoreExecution, type ScoreContext } from '@fsa/core';
 import {
-  executionResultValidator, executionScoreValidator, explainExecutionResult, reviewVerdictValidator, runStatusValidator,
+  executionResultValidator, executionScoreValidator, explainExecutionResult, legacyExecutionScoreValidator, runStatusValidator,
   type ExecutionArtifact, type ExecutionCheck, type ExecutionClassification,
-  type ExecutionManifest, type ExecutionResult, type ExecutionScore, type ReviewVerdict, type RunStatus, type TaskManifest,
+  type ExecutionManifest, type ExecutionResult, type ExecutionScore, type RunStatus, type TaskManifest,
 } from '@fsa/contracts';
-import { appendRunEvent, digestTree, type RunStore, type SubmissionOutcome } from '@fsa/runs';
+import { appendRunEvent, type RunStore, type SubmissionOutcome } from '@fsa/runs';
 import { controlledTestCommand, installHiddenChecks, installPublicChecks, parseTap, taskPackageDir, type CheckOutcome } from '@fsa/tasks';
 import {
   InfrastructureUnavailableError, buildContainerArgv, buildContainerInvocation, captureCommand,
@@ -265,13 +264,16 @@ function artifactOf(id: string, path: string, root: string): ExecutionArtifact {
   };
 }
 
-export type QualityProvider = (context: {
+/**
+ * 受控执行之外的附加证据（目前只有性能配对采样）：只留档、补充成绩性质，不改变分数。
+ */
+export type EvidenceProvider = (context: {
   frozenDirectory: string;
   execution: ExecutionResult;
   manifest: ExecutionManifest;
   artifactDirectory: string;
   signal?: AbortSignal;
-}) => Promise<QualityEvidence & { artifacts?: ExecutionArtifact[]; notes?: string[] }>;
+}) => Promise<ScoreContext & { artifacts?: ExecutionArtifact[]; notes?: string[] }>;
 
 export interface ExecuteOptions {
   store: RunStore;
@@ -281,13 +283,9 @@ export interface ExecuteOptions {
   /** 平台分配的短临时路径，避免 Windows 嵌套性能采样的工作目录超过进程启动限制。 */
   workspaceDirectory?: string;
   signal?: AbortSignal;
-  /** 静态客观分规则；给出时对冻结后的工作区做一次测量。 */
-  staticPolicy?: StaticPolicy;
-  /** 独立评审判决；由调用方通过评审适配器取得，执行器只负责落盘与校验。 */
-  review?: ReviewVerdict;
-  /** 额外的质量证据（例如性能维度必须提供的 benchmark 客观分）。 */
-  quality?: QualityEvidence;
-  qualityProvider?: QualityProvider;
+  /** 成绩性质（例如演练）；不影响分数。 */
+  context?: ScoreContext;
+  evidenceProvider?: EvidenceProvider;
 }
 
 function checkRows(manifest: TaskManifest, phases: readonly PhaseExecution[]): ExecutionCheck[] {
@@ -305,20 +303,6 @@ function checkRows(manifest: TaskManifest, phases: readonly PhaseExecution[]): E
   });
 }
 
-/**
- * 静态客观分只覆盖 typescript；其它运行时（如 F#）没有对应规则时返回 null，
- * 而不是把“没有 .ts 文件”的满分当成质量结论。
- */
-export function staticObjectiveFor(task: TaskManifest, report: StaticReport): QualityEvidence['objective'] | null {
-  if (task.runtime !== 'typescript') return null;
-  return {
-    simplicity: { score: report.scores.simplicity, evidence: [report.evidenceId], kind: 'static' },
-    maintainability: { score: report.scores.maintainability, evidence: [report.evidenceId], kind: 'static' },
-    decoupling: { score: report.scores.decoupling, evidence: [report.evidenceId], kind: 'static' },
-  };
-}
-
-/** 组装容器阶段：docker 调用替换本地直接命令，采样报告写到容器内 /work 再由宿主读取。 */
 export function containerTransport(input: {
   kind: 'public' | 'hidden';
   task: TaskManifest;
@@ -409,11 +393,6 @@ export async function executeAttempt(options: ExecuteOptions): Promise<Execution
   if (outcome === null) throw new Error(`未找到已冻结的 attempt：${options.runId}/${options.attemptId}`);
   const manifest = outcome.manifest;
   const task = manifest.task;
-  if (options.review !== undefined && (!reviewVerdictValidator.Check(options.review)
-    || options.review.runId !== options.runId || options.review.attemptId !== options.attemptId
-    || options.review.taskId !== task.taskId || options.review.rubricVersion !== manifest.ruleVersion)) {
-    throw new Error('独立评审不符合当前 attempt 或评分版本，拒绝复用。');
-  }
   const containerProfile = manifest.environment.profile === 'linux-container';
 
   const artifactDirectory = options.artifactDirectory ?? join(outcome.directory, 'execution');
@@ -606,7 +585,7 @@ export async function executeAttempt(options: ExecuteOptions): Promise<Execution
 
   mkdirSync(artifactDirectory, { recursive: true });
 
-  const score = await scoreAttemptExecution(options, outcome, result, artifactDirectory, eventId);
+  const score = await scoreAttemptExecution(options, outcome, result, artifactDirectory);
   result.notes = result.notes.slice(-32);
   if (!executionResultValidator.Check(result)) throw new Error('最终执行证据不符合协议：' + explainExecutionResult(result).join('；'));
 
@@ -620,7 +599,6 @@ export async function executeAttempt(options: ExecuteOptions): Promise<Execution
     payload: {
       mode: score.mode,
       functional: score.functional,
-      quality: score.quality,
       total: score.total,
       readiness: score.readiness,
       criticalPassed: score.criticalPassed,
@@ -649,88 +627,32 @@ export async function executeAttempt(options: ExecuteOptions): Promise<Execution
 
 async function scoreAttemptExecution(
   options: ExecuteOptions, outcome: SubmissionOutcome, result: ExecutionResult, artifactDirectory: string,
-  eventId: (type: string, extra?: string) => string,
 ): Promise<ExecutionScore> {
   const task = outcome.manifest.task;
   const notes = result.notes;
-  // 正式评分：可用验证分项由受控执行结果换算；质量证据缺失时保持 null（总分待定）。
-  // 质量证据：静态客观分（可选规则）+ 评审判决（可选）+ 调用方补充（例如 benchmark）。
-  let objective: QualityEvidence['objective'] = { ...(options.quality?.objective ?? {}) };
-  let review: QualityEvidence['review'] = { ...(options.quality?.review ?? {}) };
-  let qualityContext: QualityEvidence = options.quality ?? {};
-  if (options.qualityProvider !== undefined) {
+  // 正式评分只由受控执行结果换算；附加证据（性能采样）只留档并补充成绩性质。
+  let context: ScoreContext = options.context ?? {};
+  if (options.evidenceProvider !== undefined) {
     try {
-      const provided = await options.qualityProvider({
+      const provided = await options.evidenceProvider({
         frozenDirectory: join(outcome.directory, 'candidate'), execution: result,
         manifest: outcome.manifest, artifactDirectory,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       });
-      scoreExecution(result, task, provided);
-      objective = { ...objective, ...provided.objective };
-      review = { ...review, ...provided.review };
-      qualityContext = { ...qualityContext, ...provided };
       for (const artifact of provided.artifacts ?? []) {
         const path = resolve(artifactDirectory, artifact.path);
         const scope = relative(artifactDirectory, path);
         if (isAbsolute(scope) || scope.startsWith('..') || artifactOf(artifact.id, path, artifactDirectory).sha256 !== artifact.sha256) {
-          throw new Error('质量证据路径或摘要不一致。');
+          throw new Error('附加证据路径或摘要不一致。');
         }
         result.artifacts.push(artifact);
         result.evidenceRefs.push(artifact.id);
       }
       notes.push(...(provided.notes ?? []));
+      context = { ...context, ...(provided.mode === undefined ? {} : { mode: provided.mode }), ...(provided.release === undefined ? {} : { release: provided.release }) };
     } catch (error) {
-      objective = { ...(options.quality?.objective ?? {}) };
-      review = { ...(options.quality?.review ?? {}) };
-      qualityContext = options.quality ?? {};
-      notes.push('质量评估未完成：' + (error instanceof Error ? error.message : String(error)));
+      notes.push('附加证据未取得：' + (error instanceof Error ? error.message : String(error)));
     }
-  }
-  if (options.staticPolicy !== undefined) {
-    const report = analyzeWorkspace(join(outcome.directory, 'candidate'), options.staticPolicy);
-    const staticPath = join(artifactDirectory, 'static.json');
-    writeFileSync(staticPath, JSON.stringify(report, null, 2) + '\n');
-    result.artifacts.push(artifactOf('static.json', staticPath, artifactDirectory));
-    result.evidenceRefs = [...result.evidenceRefs, 'static.json'];
-    const staticObjective = staticObjectiveFor(task, report);
-    if (staticObjective === null) {
-      notes.push('静态规则只覆盖 typescript，本题运行时是 ' + task.runtime + '：静态客观分未校准，保持缺失（不得当作满分）。');
-    } else {
-      objective = { ...objective, ...staticObjective };
-    }
-    appendRunEvent(outcome.directory, {
-      type: 'static.analyzed',
-      actor: 'executor',
-      candidateHash: result.candidateTreeHash,
-      payload: { ruleVersion: report.ruleVersion, scores: report.scores, violations: report.violations.length },
-      evidenceRefs: ['static.json'],
-      id: eventId('static.analyzed'),
-    });
-    if (task.runtime === 'typescript') {
-      notes.push('静态客观分按规则版本 ' + report.ruleVersion + ' 测量，违规 ' + report.violations.length + ' 条；它只覆盖 simplicity/maintainability/decoupling。');
-    }
-  }
-  if (options.review !== undefined) {
-    const reviewPath = join(artifactDirectory, 'review.json');
-    writeFileSync(reviewPath, JSON.stringify(options.review, null, 2) + '\n');
-    result.artifacts.push(artifactOf('review.json', reviewPath, artifactDirectory));
-    result.evidenceRefs = [...result.evidenceRefs, 'review.json'];
-    const dimensions = options.review.dimensions;
-    review = {
-      ...review,
-      simplicity: { score: dimensions.simplicity.score, evidence: dimensions.simplicity.evidence },
-      maintainability: { score: dimensions.maintainability.score, evidence: dimensions.maintainability.evidence },
-      decoupling: { score: dimensions.decoupling.score, evidence: dimensions.decoupling.evidence },
-    };
-    appendRunEvent(outcome.directory, {
-      type: 'review.finished',
-      actor: options.review.model,
-      candidateHash: result.candidateTreeHash,
-      payload: { model: options.review.model, promptVersion: options.review.promptVersion, cost: options.review.cost },
-      evidenceRefs: ['review.json'],
-      id: eventId('review.finished'),
-    });
-    notes.push('独立评审来自 ' + options.review.model + '（提示版本 ' + options.review.promptVersion + '），成本记录在 review.json。');
   }
   // SDK 错误堆栈可能超过协议说明字段的 2000 字符上限；完整内容作为证据保留。
   if (notes.some(note => note.length > 2000)) {
@@ -740,7 +662,7 @@ async function scoreAttemptExecution(
     result.evidenceRefs.push('execution-notes');
     result.notes = notes.map(note => note.length <= 2000 ? note : note.slice(0, 1900) + '…（完整说明见 execution-notes.json）');
   }
-  const score = scoreExecution(result, task, { ...qualityContext, objective, review });
+  const score = scoreExecution(result, task, context);
   if (!executionScoreValidator.Check(score)) throw new Error('执行评分不符合 0.1.0 协议。');
   const scorePath = join(artifactDirectory, 'score.json');
   writeFileSync(scorePath, `${JSON.stringify(score, null, 2)}\n`);
@@ -790,70 +712,18 @@ export function readExecutionScore(attemptDirectory: string): ExecutionScore | n
   const path = join(directory, 'score.json');
   if (!existsSync(path)) return null;
   const input: unknown = JSON.parse(readFileSync(path, 'utf8'));
-  if (!executionScoreValidator.Check(input)) throw new Error('已记录的执行评分不符合 0.1.0 协议。');
-  return input;
-}
-
-/** 显式补评：复用原始执行证据，在新目录保存分数修订，不重跑候选或覆盖原分数。 */
-export async function reviewCompletedAttempt(options: ExecuteOptions): Promise<ExecutionScore> {
-  const outcome = options.store.readAttempt(options.runId, options.attemptId);
-  if (outcome === null) throw new Error('未找到已冻结的 attempt。');
-  if (activeVerifications.has(outcome.directory)) throw new Error('该 attempt 正在执行或补评。');
-  const previousDirectory = completedExecutionDirectory(outcome.directory);
-  const recorded = readExecutionResult(outcome.directory);
-  if (previousDirectory === null || recorded === null) throw new Error('尚无执行结论，不能补评。');
-  const frozenDirectory = join(outcome.directory, 'candidate');
-  if (recorded.candidateTreeHash !== outcome.attempt.treeHash
-    || digestTree(frozenDirectory, { excluded: outcome.attempt.excluded }).treeHash !== recorded.candidateTreeHash) {
-    throw new Error('冻结快照或已记录的执行结果摘要不一致。');
+  if (executionScoreValidator.Check(input)) return input;
+  // 0.3.0 之前的成绩含已移除的代码质量分：只读识别，标成旧规则、不给新口径的总分，避免与百分制成绩混算。
+  if (legacyExecutionScoreValidator.Check(input)) {
+    const { quality: _quality, dimensions: _dimensions, ...rest } = input;
+    return {
+      ...rest,
+      total: null,
+      readiness: 'pending',
+      reasons: ['旧评分规则 ' + input.rubricVersion + ' 的成绩（可用验证满分 50，含已移除的代码质量分），不与 0.3.0 百分制合并。', ...input.reasons].slice(0, 32),
+    };
   }
-  if (options.review !== undefined && (!reviewVerdictValidator.Check(options.review)
-    || options.review.runId !== options.runId || options.review.attemptId !== options.attemptId
-    || options.review.taskId !== recorded.taskId || options.review.rubricVersion !== outcome.manifest.ruleVersion)) {
-    throw new Error('独立评审不符合当前 attempt 或评分版本，拒绝复用。');
-  }
-  const artifactDirectory = nextArtifactDirectory(outcome.directory);
-  mkdirSync(artifactDirectory);
-  const result = structuredClone(recorded);
-  const originalPhaseArtifacts = new Set(result.phases.flatMap(phase => phase.artifacts));
-  result.artifacts = result.artifacts.filter(artifact => originalPhaseArtifacts.has(artifact.id));
-  result.evidenceRefs = result.artifacts.map(artifact => artifact.id);
-  for (const artifact of result.artifacts) {
-    const source = resolve(previousDirectory, artifact.path);
-    const scope = relative(previousDirectory, source);
-    if (isAbsolute(scope) || scope.startsWith('..') || artifactOf(artifact.id, source, previousDirectory).sha256 !== artifact.sha256) {
-      throw new Error('原始执行证据路径或摘要不一致，拒绝补评。');
-    }
-    const destination = join(artifactDirectory, artifact.path);
-    mkdirSync(dirname(destination), { recursive: true });
-    copyFileSync(source, destination);
-  }
-  result.notes.push('本记录为显式补评修订，复用 ' + basename(previousDirectory) + ' 的执行结论，未重新运行候选；原分数保留。');
-  const tag = basename(artifactDirectory);
-  const eventId = (type: string): string => [type, options.runId, options.attemptId, tag].join(':');
-  const running = (async () => {
-    const score = await scoreAttemptExecution(options, outcome, result, artifactDirectory, eventId);
-    result.notes = result.notes.slice(-32);
-    if (!executionResultValidator.Check(result)) throw new Error('补评执行证据不符合协议：' + explainExecutionResult(result).join('；'));
-    const resultPath = join(artifactDirectory, 'execution.json');
-    writeFileSync(resultPath + '.tmp', JSON.stringify(result, null, 2) + '\n');
-    renameSync(resultPath + '.tmp', resultPath);
-    appendRunEvent(outcome.directory, {
-      type: 'score.finalized', actor: 'executor', candidateHash: result.candidateTreeHash,
-      payload: { mode: score.mode, total: score.total, revision: tag, previous: basename(previousDirectory) },
-      evidenceRefs: result.evidenceRefs, id: eventId('score.finalized'), at: score.scoredAt,
-    });
-    return result;
-  })();
-  activeVerifications.set(outcome.directory, running);
-  try {
-    await running;
-    const score = readExecutionScore(outcome.directory);
-    if (score === null) throw new Error('补评结果未保存。');
-    return score;
-  } finally {
-    activeVerifications.delete(outcome.directory);
-  }
+  throw new Error('已记录的执行评分不符合协议。');
 }
 
 export interface VerifySubmissionRequest {
@@ -867,11 +737,9 @@ export interface VerifySubmissionRequest {
   imageDigest?: string | null;
   signal?: AbortSignal;
   workspaceDirectory?: string;
-  /** 透传给执行器的质量证据：静态规则、评审判决与调用方补充（例如 benchmark 客观分）。 */
-  staticPolicy?: StaticPolicy;
-  review?: ReviewVerdict;
-  quality?: QualityEvidence;
-  qualityProvider?: QualityProvider;
+  /** 透传给执行器：成绩性质与附加证据（性能采样），都不改变分数。 */
+  context?: ScoreContext;
+  evidenceProvider?: EvidenceProvider;
 }
 
 export interface VerificationOutcome {
@@ -917,10 +785,8 @@ export async function verifySubmission(request: VerifySubmissionRequest): Promis
     artifactDirectory: nextArtifactDirectory(submission.directory),
     ...(request.workspaceDirectory === undefined ? {} : { workspaceDirectory: request.workspaceDirectory }),
     ...(request.signal === undefined ? {} : { signal: request.signal }),
-    ...(request.staticPolicy === undefined ? {} : { staticPolicy: request.staticPolicy }),
-    ...(request.review === undefined ? {} : { review: request.review }),
-    ...(request.quality === undefined ? {} : { quality: request.quality }),
-    ...(request.qualityProvider === undefined ? {} : { qualityProvider: request.qualityProvider }),
+    ...(request.context === undefined ? {} : { context: request.context }),
+    ...(request.evidenceProvider === undefined ? {} : { evidenceProvider: request.evidenceProvider }),
   });
   activeVerifications.set(submission.directory, running);
   try {
@@ -944,7 +810,7 @@ export async function retryCompletedAttempt(options: ExecuteOptions): Promise<Ex
   finally { activeVerifications.delete(outcome.directory); }
 }
 
-/** 查询输出：当前阶段、已知失败、可重试原因、证据引用；评审未接入时总分待定。 */
+/** 查询输出：当前阶段、已知失败、可重试原因、证据引用与百分制成绩。 */
 export function readRunStatus(store: RunStore, runId: string, attemptId: string): RunStatus {
   const outcome = store.readAttempt(runId, attemptId);
   if (outcome === null) throw new Error(`未找到已冻结的 attempt：${runId}/${attemptId}`);
@@ -972,11 +838,10 @@ export function readRunStatus(store: RunStore, runId: string, attemptId: string)
     checksTotal: execution === null ? null : checks.length,
     retryable: { allowed: retryable, reason: retryable ? classification : null, sameSnapshotOnly: retryable },
     scoring: score === null
-      ? { mode: 'pending', functional: null, quality: null, total: null, reason: '尚未取得受控执行结论，总分待定。' }
+      ? { mode: 'pending', functional: null, total: null, reason: '尚未取得受控执行结论，总分待定。' }
       : {
           mode: score.mode === 'formal' && execution?.isolation !== 'container' ? 'local' : score.mode,
           functional: score.functional,
-          quality: score.quality,
           total: score.total,
           reason: score.reasons.length > 0 ? score.reasons.join(' ') : '按规则版本 ' + score.rubricVersion + ' 计算，无异常说明。',
         },
@@ -995,7 +860,7 @@ export function listRunStatuses(store: RunStore): RunStatus[] {
 
 /**
  * 报告导出：把一次 attempt 的运行状态渲染成 Markdown，供面板下载或人工复核使用。
- * 只包含受控链路实际产出的结论与证据引用；代码质量缺失时明确写“待定”。
+ * 只包含受控链路实际产出的结论与证据引用。
  */
 export function renderRunReport(store: RunStore, runId: string, attemptId: string): string {
   const status = readRunStatus(store, runId, attemptId);
@@ -1021,12 +886,10 @@ export function renderRunReport(store: RunStore, runId: string, attemptId: strin
   lines.push('');
   lines.push('## 评分');
   lines.push('');
-  lines.push('- 可用验证：' + (status.scoring.functional === null ? '未取得' : status.scoring.functional + ' / 50'));
-  lines.push('- 代码质量：' + (status.scoring.quality === null ? '待定（客观分或评审分缺失）' : status.scoring.quality + ' / 50'));
-  lines.push('- 总分：' + (status.scoring.total === null ? '待定' : status.scoring.total + ' / 100'));
+  lines.push('- 总分（可用验证）：' + (status.scoring.total === null ? '待定' : status.scoring.total + ' / 100'));
   if (score !== null) {
-    lines.push('- 质量维度：' + JSON.stringify(score.dimensions));
-    lines.push('- 门槛：' + (score.thresholdMet === null ? '待定' : String(score.thresholdMet)));
+    lines.push('- 规则版本：' + score.rubricVersion);
+    lines.push('- 合格：' + (score.thresholdMet === null ? '待定' : score.thresholdMet ? '是（关键项全部通过）' : '否'));
   }
   if (status.scoring.reason !== '') lines.push('- 说明：' + status.scoring.reason);
   lines.push('');

@@ -72,11 +72,11 @@ function cleanupText(detail: ExperimentDetail): string {
  * 一条作答记录的**落定状态**：把「跑完了没有」与「总分定没定」分开回答。
  *
  * · settled：作答完成（phase === done）且拿到数值总分；
- * · pending：作答完成但总分待定——它**已经跑完**，只差一份合格的质量证据，绝不是「未完成」；
+ * · pending：作答完成但总分待定——它**已经跑完**，只是没有取得数值总分（基础设施故障或旧规则记录），绝不是「未完成」；
  * · unfinished：真的没跑完（待作答 / 作答中 / 评分中 / 作答中止 / 出错）。
  *
  * 这里刻意不做「needsRerun = phase !== 'done' || total === null」那种合并：
- * 一份 state=completed、55/55 都 done 的报告里只要有 1 条待定（独立评审未通过协议校验），
+ * 一份 state=completed、全部 done 的报告里只要有 1 条待定，
  * 合并口径就会让页面说「续跑未完成的 1 条」并列出一个早已跑完的题。
  */
 type RowStateKind = 'settled' | 'pending' | 'unfinished';
@@ -84,19 +84,18 @@ interface RowState { kind: RowStateKind; text: string; reason: string | null }
 /**
  * 行状态徽标配色：待定是「如实留白」，既不写成失败（bad），也不借用通用的 `.warn`
  * ——后者会连带告警块的边框、内边距与外边距，把一枚小徽标撑成大块提示。
- * 中性色 + 明确的「作答完成 · 质量分待定」文字才是这里想要的表达。
+ * 中性色 + 明确的「作答完成 · 总分待定」文字才是这里想要的表达。
  */
 const rowStateKind: Record<RowStateKind, string> = { settled: 'ok', pending: 'idle', unfinished: 'bad' };
 
 /**
  * 待定原因：只据出口协议**已有**的字段（`classification` / `total`）如实归纳，不新造字段、
  * 也不为了好看把原因藏起来。ExperimentRow 上没有 error 与 scoring.reason，所以这里说明的是
- * 「哪一类证据不全」并指向真正的原因所在：报告登记的 issues 与证据包 evidence.json.gz
- * 里的 review-error.json / review-round-<n>-error.json（失败轮的原始响应与字段路径）。
+ * 「为什么没有总分」并指向真正的原因所在：报告登记的 issues 与证据包 evidence.json.gz。
  */
 function pendingReason(row: ExperimentRow): string {
   return '作答已完成（验证结论 ' + (row.classification ?? '未记录') + '），却没有数值总分：'
-    + '质量证据不完整（独立评审缺失或未通过协议校验，或质量维度被判不可判）。'
+    + '通常是验证遇到基础设施故障，或这是旧评分规则（含已移除的代码质量分）留下的记录。'
     + '完整原因见本页「实验记录问题」与证据包 evidence.json.gz。';
 }
 
@@ -123,7 +122,7 @@ function liveElapsed(row: ExperimentRow, now: number): string | null {
 
 function rowState(row: ExperimentRow): RowState {
   if (row.phase === 'done' && typeof row.total === 'number') return { kind: 'settled', text: '作答完成 · 分数已出', reason: null };
-  if (row.phase === 'done') return { kind: 'pending', text: '作答完成 · 质量分待定', reason: pendingReason(row) };
+  if (row.phase === 'done') return { kind: 'pending', text: '作答完成 · 总分待定', reason: pendingReason(row) };
   return { kind: 'unfinished', text: '还没跑完（' + phaseLabels[row.phase] + '）', reason: null };
 }
 
@@ -525,9 +524,9 @@ export function ReportCenter({ onCount }: { onCount?: (count: number) => void })
                     </ul>
                     <p>
                       {needsRerun.length === 0
-                        ? '这份报告的作答全部已经跑完并取得分数，没有需要重做的：上面「还没有跑完」为 0，行级状态里也没有「作答完成 · 质量分待定」。'
+                        ? '这份报告的作答全部已经跑完并取得分数，没有需要重做的：上面「还没有跑完」为 0，行级状态里也没有「作答完成 · 总分待定」。'
                         : '当前有 ' + needsRerun.length + ' 条需要重做：没跑完 ' + unfinishedRows.length + ' 条 + 分数待定 ' + pendingRows.length + ' 条。'
-                          + (pendingRows.length > 0 ? ' 待定的那 ' + pendingRows.length + ' 条其实已经跑完，重跑是为了补一份合格的质量证据，不是「补做没做完的题」。' : '')}
+                          + (pendingRows.length > 0 ? ' 待定的那 ' + pendingRows.length + ' 条其实已经跑完，重跑是为了重新取得总分，不是「补做没做完的题」。' : '')}
                     </p>
                     {pendingRetry === shown.reportId
                       ? <div className="warn broken" role="alert">

@@ -432,7 +432,7 @@ export function LaunchPanel({ tasks }: { tasks: Task[] }) {
     </div>
     {pending !== null && <div className="warn" role="alert">
       <b>确认发起真实作答？</b>
-      <p>本次会调用已配置的作答模型与裁判，计划 <b>{pending.answers}</b> 次作答（{taskCount} 题 × {form.presets.length} 预设 × {form.modes.length} 等级 × {form.repeats} 重复）。这会消耗真实额度。</p>
+      <p>本次会调用已配置的作答模型，计划 <b>{pending.answers}</b> 次作答（{taskCount} 题 × {form.presets.length} 预设 × {form.modes.length} 等级 × {form.repeats} 重复）。这会消耗真实额度。</p>
       <div className="launch-actions"><button className="primary" disabled={busy} aria-busy={busy} onClick={() => void submit(false)}>确认发起</button><button className="secondary" disabled={busy} onClick={() => setPending(null)}>取消</button></div>
     </div>}
 

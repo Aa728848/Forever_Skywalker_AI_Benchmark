@@ -4,25 +4,21 @@ import Value from 'typebox/value';
 
 export const difficulties = ['easy', 'medium', 'hard', 'extreme'] as const;
 export const difficultyLabels = { easy: '简单', medium: '中等', hard: '困难', extreme: '极度困难' } as const;
-export const functionalWeights = { behavior: 20, boundary: 10, state: 10, regression: 5, resources: 5 } as const;
-// 代码质量维度。性能维度已移除：本项目的受控验证成本配对实测只测量「验证链路耗时」，
-// 并不度量候选代码本身的性能，用它给 performance 打分名不副实；而题目没有独立性能负载时
-// 该维必然缺证据，使总分永远待定。移除后质量分由三维满分 50 分构成。
-export const qualityWeights = { simplicity: 0.4, maintainability: 0.3, decoupling: 0.5 } as const;
-/** 代码质量总分满分：与可用验证各占 50，两者相加才是 100 分制。 */
-export const qualityTotalPoints = 50;
-/** 每维在质量分中的满分数。由维度个数推导，增删维度时总分口径自动保持 50。 */
-export const qualityPointsPerDimension = qualityTotalPoints / Object.keys(qualityWeights).length;
-/** 评分规则版本：0.2.0 起可用验证按组比例计分、含失败关键项的组记 0。历史存档仍可能是 0.1.0。 */
-export const rubricVersion = '0.2.0';
-const rubricVersionSchema = Type.Union([Type.Literal('0.1.0'), Type.Literal('0.2.0')]);
+/** 可用验证五组权重，合计 100：成绩只来自受控执行（规则 0.3.0 起不再有代码质量分）。 */
+export const functionalWeights = { behavior: 40, boundary: 20, state: 20, regression: 10, resources: 10 } as const;
+/**
+ * 评分规则版本。0.3.0：总分即可用验证（百分制），组内按通过权重比例计分、含失败关键项的组记 0。
+ * 0.1.0/0.2.0 是含代码质量分的旧规则（可用验证满分 50），其存档只读识别、不与新成绩合并。
+ */
+export const rubricVersion = '0.3.0';
+export const legacyRubricVersions = ['0.1.0', '0.2.0'] as const;
+const rubricVersionSchema = Type.Union([Type.Literal('0.1.0'), Type.Literal('0.2.0'), Type.Literal('0.3.0')]);
 
 const text = Type.String({ minLength: 1, maxLength: 2000 });
 const id = Type.String({ minLength: 1, maxLength: 100, pattern: '^[a-zA-Z0-9_.:-]+$' });
 const score = Type.Union([Type.Number({ minimum: 0, maximum: 100 }), Type.Null()]);
 const evidenceRefs = Type.Array(id, { maxItems: 100, uniqueItems: true });
 const dimension = Type.Object({ score, evidence: evidenceRefs }, { additionalProperties: false });
-const qualityDimension = Type.Object({ objective: dimension, review: dimension }, { additionalProperties: false });
 export const DifficultySchema = Type.Union([Type.Literal('easy'), Type.Literal('medium'), Type.Literal('hard'), Type.Literal('extreme')]);
 
 const trackSchema = Type.Union([Type.Literal('core'), Type.Literal('integration')]);
@@ -57,11 +53,10 @@ export const AssessmentSchema = Type.Object({
   candidateHash: Type.String({ pattern: '^[a-f0-9]{64}$' }),
   execution: Type.Union([Type.Literal('complete'), Type.Literal('incomplete'), Type.Literal('infra-error')]),
   functional: Type.Object({ behavior: dimension, boundary: dimension, state: dimension, regression: dimension, resources: dimension }, { additionalProperties: false }),
-  quality: Type.Object({ simplicity: qualityDimension, maintainability: qualityDimension, decoupling: qualityDimension }, { additionalProperties: false }),
   criticalChecks: Type.Array(Type.Object({ id, passed: Type.Union([Type.Boolean(), Type.Null()]), evidence: evidenceRefs }, { additionalProperties: false }), { minItems: 1, maxItems: 100 }),
   evidence: Type.Array(Type.Object({
     id,
-    kind: Type.Union([Type.Literal('test'), Type.Literal('static'), Type.Literal('benchmark'), Type.Literal('review')]),
+    kind: Type.Union([Type.Literal('test'), Type.Literal('benchmark')]),
     summary: text,
   }, { additionalProperties: false }), { minItems: 1, maxItems: 500 }),
 }, { additionalProperties: false });
@@ -70,8 +65,7 @@ export const assessmentValidator = Schema.Compile(AssessmentSchema);
 
 export const ScoreResultSchema = Type.Object({
   mode: Type.Literal('preview'), rubricVersion: rubricVersionSchema,
-  functional: score, quality: score, total: score,
-  dimensions: Type.Object({ simplicity: score, maintainability: score, decoupling: score }, { additionalProperties: false }),
+  functional: score, total: score,
   readiness: Type.Union([Type.Literal('complete'), Type.Literal('pending'), Type.Literal('infra-error')]),
   thresholdMet: Type.Union([Type.Boolean(), Type.Null()]),
   reasons: Type.Array(text),
@@ -351,7 +345,6 @@ export const RunStatusSchema = Type.Object({
   scoring: Type.Object({
     mode: Type.Union([Type.Literal('formal'), Type.Literal('local'), Type.Literal('rehearsal'), Type.Literal('pending')]),
     functional: score,
-    quality: score,
     total: score,
     reason: text,
   }, { additionalProperties: false }),
@@ -363,75 +356,14 @@ export type RunStatus = Type.Static<typeof RunStatusSchema>;
 export const runStatusValidator = Schema.Compile(RunStatusSchema);
 export const runStatusesValidator = Schema.Compile(Type.Array(RunStatusSchema));
 
-/** 独立评审判决：三维分数必须各自引用证据，并记录模型、提示版本与调用成本。 */
-export const ReviewVerdictSchema = Type.Object({
-  schemaVersion: Type.Literal('0.1.0'),
-  runId: id,
-  attemptId: id,
-  taskId: id,
-  rubricVersion: text,
-  model: text,
-  promptVersion: text,
-  // 维度分允许 null：提示词要求「无法从材料判断时拒绝输出判决，不能猜分」，模型必须能声明
-  // 某一维不可判。null 不产生分数——下游 composeQuality 见到 null 即让该维保持待定。
-  dimensions: Type.Object({
-    simplicity: Type.Object({ score, evidence: Type.Array(id, { minItems: 1, maxItems: 20 }) }, { additionalProperties: false }),
-    maintainability: Type.Object({ score, evidence: Type.Array(id, { minItems: 1, maxItems: 20 }) }, { additionalProperties: false }),
-    decoupling: Type.Object({ score, evidence: Type.Array(id, { minItems: 1, maxItems: 20 }) }, { additionalProperties: false }),
-  }, { additionalProperties: false }),
-  notes: Type.Array(text, { maxItems: 32 }),
-  cost: Type.Object({
-    calls: Type.Integer({ minimum: 0 }),
-    inputTokens: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
-    outputTokens: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
-  }, { additionalProperties: false }),
-  reviewedAt: text,
-}, { additionalProperties: false });
-export type ReviewVerdict = Type.Static<typeof ReviewVerdictSchema>;
-export const reviewVerdictValidator = Schema.Compile(ReviewVerdictSchema);
-export const HumanReviewSchema = Type.Object({
-  reviewer: text,
-  reason: text,
-  verdict: ReviewVerdictSchema,
-}, { additionalProperties: false });
-export type HumanReview = Type.Static<typeof HumanReviewSchema>;
-export const humanReviewValidator = Schema.Compile(HumanReviewSchema);
-
-/** 评审适配器配置：令牌只从环境读取，绝不写入配置或运行档案。 */
-export const JudgeConfigSchema = Type.Object({
-  provider: text,
-  model: text,
-  endpoint: text,
-  promptVersion: text,
-  maxCalls: Type.Integer({ minimum: 1, maximum: 1000 }),
-  maxInputTokens: Type.Integer({ minimum: 1 }),
-  maxOutputTokens: Type.Integer({ minimum: 1 }),
-  api: Type.Optional(Type.Union([Type.Literal('chat-completions'), Type.Literal('responses'), Type.Literal('messages'), Type.Literal('generate-content')])),
-  reasoningEffort: Type.Optional(Type.Union([Type.Literal('none'), Type.Literal('minimal'), Type.Literal('low'), Type.Literal('medium'), Type.Literal('high'), Type.Literal('xhigh'), Type.Literal('max')])),
-  reasoningMode: Type.Optional(Type.Union([Type.Literal('standard'), Type.Literal('pro')])),
-  thinking: Type.Optional(Type.Union([Type.Literal('enabled'), Type.Literal('disabled'), Type.Literal('adaptive')])),
-  thinkingBudget: Type.Optional(Type.Integer({ minimum: -1 })),
-  temperature: Type.Optional(Type.Number({ minimum: 0, maximum: 2 })),
-  topP: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 1 })),
-  topK: Type.Optional(Type.Integer({ minimum: 1 })),
-  seed: Type.Optional(Type.Integer()),
-  verbosity: Type.Optional(Type.Union([Type.Literal('low'), Type.Literal('medium'), Type.Literal('high')])),
-  maxTokensPerCall: Type.Optional(Type.Integer({ minimum: 1 })),
-  outputFormat: Type.Optional(Type.Union([Type.Literal('json-object'), Type.Literal('prompt-json')])),
-  stream: Type.Optional(Type.Boolean()),
-}, { additionalProperties: false });
-export type JudgeConfig = Type.Static<typeof JudgeConfigSchema>;
-export const judgeConfigValidator = Schema.Compile(JudgeConfigSchema);
-
-
-/** 可用验证分组：权重与 docs/scoring.md 一致（20/10/10/5/5，合计 50）。 */
+/** 可用验证分组：权重与 docs/scoring.md 一致（40/20/20/10/10，合计 100）。 */
 export const ExecutionScoreGroupSchema = Type.Union([
   Type.Literal('behavior'), Type.Literal('boundary'), Type.Literal('state'), Type.Literal('regression'), Type.Literal('resources'),
 ]);
 
 export const ExecutionGroupScoreSchema = Type.Object({
   group: ExecutionScoreGroupSchema,
-  weight: Type.Number({ minimum: 0, maximum: 50 }),
+  weight: Type.Number({ minimum: 0, maximum: 100 }),
   score: Type.Union([Type.Number({ minimum: 0, maximum: 100 }), Type.Null()]),
   weightPassed: Type.Number({ minimum: 0 }),
   weightTotal: Type.Number({ minimum: 0 }),
@@ -441,8 +373,8 @@ export const ExecutionGroupScoreSchema = Type.Object({
 }, { additionalProperties: false });
 
 /**
- * 正式评分：可用验证分项只来自受控执行结果；代码质量证据缺失时保持 null，总分待定。
- * local / rehearsal 不属于正式成绩；formal 还需要经校准的任务和完整可信证据链。
+ * 正式评分：分数只来自受控执行结果，总分即可用验证（百分制）。
+ * local / rehearsal 不属于正式成绩；formal 还需要 ready 的题目、校准过的环境与容器隔离。
  */
 export const ExecutionScoreSchema = Type.Object({
   schemaVersion: Type.Literal('0.1.0'),
@@ -455,10 +387,8 @@ export const ExecutionScoreSchema = Type.Object({
   candidateTreeHash: treeHash,
   classification: ExecutionClassificationSchema,
   functional: score,
-  quality: score,
   total: score,
   groups: Type.Array(ExecutionGroupScoreSchema, { minItems: 1, maxItems: 5 }),
-  dimensions: Type.Object({ simplicity: score, maintainability: score, decoupling: score }, { additionalProperties: false }),
   criticalPassed: Type.Boolean(),
   readiness: Type.Union([Type.Literal('complete'), Type.Literal('pending'), Type.Literal('infra-error')]),
   thresholdMet: Type.Union([Type.Boolean(), Type.Null()]),
@@ -468,6 +398,20 @@ export const ExecutionScoreSchema = Type.Object({
 }, { additionalProperties: false });
 export type ExecutionScore = Type.Static<typeof ExecutionScoreSchema>;
 export const executionScoreValidator = Schema.Compile(ExecutionScoreSchema);
+
+/**
+ * 旧规则（0.1.0/0.2.0）落盘的成绩：含代码质量分与三维分数，可用验证满分 50。
+ * 只用于识别历史存档，不再生成；读取方把它标成旧规则成绩，不与 0.3.0 合并。
+ */
+export const LegacyExecutionScoreSchema = Type.Object({
+  ...ExecutionScoreSchema.properties,
+  rubricVersion: Type.Union([Type.Literal('0.1.0'), Type.Literal('0.2.0')]),
+  groups: Type.Array(Type.Object({ ...ExecutionGroupScoreSchema.properties, weight: Type.Number({ minimum: 0, maximum: 50 }) }, { additionalProperties: false }), { minItems: 1, maxItems: 5 }),
+  quality: score,
+  dimensions: Type.Object({ simplicity: score, maintainability: score, decoupling: score }, { additionalProperties: false }),
+}, { additionalProperties: false });
+export type LegacyExecutionScore = Type.Static<typeof LegacyExecutionScoreSchema>;
+export const legacyExecutionScoreValidator = Schema.Compile(LegacyExecutionScoreSchema);
 
 
 /** 控制面事件：由可信侧按顺序追加到 attempt 的 events.jsonl，候选只能产生被采集的日志。 */
@@ -484,6 +428,7 @@ export const RunEventSchema = Type.Object({
     Type.Literal('execution.finished'),
     Type.Literal('execution.reused'),
     Type.Literal('score.finalized'),
+    // 以下两类只出现在 0.3.0 之前的运行记录里（静态分析与代码质量评审已移除），保留以便读取历史事件。
     Type.Literal('static.analyzed'),
     Type.Literal('review.finished'),
   ]),
@@ -657,7 +602,3 @@ export function explainExecutionResult(input: unknown): string[] {
   return Value.Errors(ExecutionResultSchema, input).map(error => `${error.instancePath || '/'}：${error.message}`);
 }
 
-/** 评审判决校验失败时的字段路径；评分 Agent 输出的排障依赖它，不允许只报一句协议错误。 */
-export function explainReviewVerdict(input: unknown): string[] {
-  return Value.Errors(ReviewVerdictSchema, input).map(error => `${error.instancePath || '/'}：${error.message}`);
-}
