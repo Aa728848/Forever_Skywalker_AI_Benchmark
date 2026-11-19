@@ -1,0 +1,158 @@
+{
+  "schemaVersion": "0.1.0",
+  "taskId": "STATE-05",
+  "taskVersion": "0.1.0",
+  "title": "运行账本：防抖落盘、内存上限与崩溃恢复",
+  "runtime": "typescript",
+  "runtimeRange": "node >=24.14.1 <25",
+  "workspace": {
+    "entries": [
+      {
+        "from": "task.md",
+        "to": "TASK.md"
+      },
+      {
+        "from": "starter",
+        "to": "starter"
+      },
+      {
+        "from": "public-tests",
+        "to": "public-tests"
+      }
+    ]
+  },
+  "commands": {
+    "public": [
+      "node",
+      "--test",
+      "--test-isolation=process",
+      "--test-reporter=tap",
+      "public-tests/**/*.test.ts"
+    ],
+    "hidden": [
+      "node",
+      "--test",
+      "--test-isolation=process",
+      "--test-reporter=tap",
+      "__checks__/**/*.test.ts"
+    ]
+  },
+  "grader": {
+    "checks": "graders/STATE-05/checks",
+    "referencePatch": "graders/STATE-05/reference.patch",
+    "alternative": "graders/STATE-05/alternative",
+    "defectDetectors": [
+      "hidden/recovery-after-exit-at-each-checkpoint",
+      "hidden/sequences-never-reused-after-restart",
+      "hidden/torn-trailing-line-is-repaired",
+      "hidden/invalid-arguments-rejected",
+      "hidden/state-never-ahead-of-events",
+      "hidden/evicted-run-reads-back-complete-history",
+      "hidden/debounced-burst-is-one-write"
+    ]
+  },
+  "limits": {
+    "timeoutMs": 60000,
+    "memoryMb": 512,
+    "cpus": 1,
+    "network": false
+  },
+  "checks": [
+    {
+      "id": "public/append-flush-and-read-back",
+      "kind": "public",
+      "group": "behavior",
+      "weight": 2,
+      "critical": true,
+      "summary": "追加、防抖、刷新后重启读回完整事件。"
+    },
+    {
+      "id": "public/terminal-status-persists-immediately",
+      "kind": "public",
+      "group": "behavior",
+      "weight": 1,
+      "critical": false,
+      "summary": "终态追加立即落盘并写入状态。"
+    },
+    {
+      "id": "hidden/recovery-after-exit-at-each-checkpoint",
+      "kind": "hidden",
+      "group": "behavior",
+      "weight": 3,
+      "critical": true,
+      "summary": "真实子进程在两个检查点退出后恢复全部已落盘事件并续接序号。"
+    },
+    {
+      "id": "hidden/sequences-never-reused-after-restart",
+      "kind": "hidden",
+      "group": "behavior",
+      "weight": 2,
+      "critical": true,
+      "summary": "状态文件落后时重启也不复用序号。"
+    },
+    {
+      "id": "hidden/torn-trailing-line-is-repaired",
+      "kind": "hidden",
+      "group": "boundary",
+      "weight": 2,
+      "critical": true,
+      "summary": "残缺末行被忽略并修复，之后的追加不与其拼接。"
+    },
+    {
+      "id": "hidden/invalid-arguments-rejected",
+      "kind": "hidden",
+      "group": "boundary",
+      "weight": 1,
+      "critical": false,
+      "summary": "非法参数、未知运行与已结束运行被拒绝且不消耗序号。"
+    },
+    {
+      "id": "public/sequence-is-monotonic-per-run",
+      "kind": "public",
+      "group": "state",
+      "weight": 1,
+      "critical": false,
+      "summary": "每个运行的序号从 1 开始严格递增。"
+    },
+    {
+      "id": "hidden/state-never-ahead-of-events",
+      "kind": "hidden",
+      "group": "state",
+      "weight": 2,
+      "critical": true,
+      "summary": "任一检查点时状态文件的稳定序号不超过磁盘上的事件。"
+    },
+    {
+      "id": "hidden/evicted-run-reads-back-complete-history",
+      "kind": "hidden",
+      "group": "state",
+      "weight": 2,
+      "critical": true,
+      "summary": "被移出内存的运行回读时包含仍在写入的批次。"
+    },
+    {
+      "id": "hidden/multiple-runs-are-isolated",
+      "kind": "hidden",
+      "group": "regression",
+      "weight": 1,
+      "critical": false,
+      "summary": "多个运行（含特殊字符 ID）并发追加互不影响且按序落盘。"
+    },
+    {
+      "id": "hidden/debounced-burst-is-one-write",
+      "kind": "hidden",
+      "group": "resources",
+      "weight": 2,
+      "critical": true,
+      "summary": "防抖突发与终态追加各合并为一次批次写入。"
+    },
+    {
+      "id": "hidden/memory-keeps-bounded-terminal-runs",
+      "kind": "hidden",
+      "group": "resources",
+      "weight": 2,
+      "critical": true,
+      "summary": "内存只保留最近若干个结束运行的事件。"
+    }
+  ]
+}

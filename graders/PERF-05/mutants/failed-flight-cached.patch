@@ -1,0 +1,13 @@
+diff --git a/starter/src/workspace-index.ts b/starter/src/workspace-index.ts
+index 9644a11..7f6c207 100644
+--- a/starter/src/workspace-index.ts
++++ b/starter/src/workspace-index.ts
+@@ -46,7 +46,7 @@ export class WorkspaceIndex {
+   ensureReady(): Promise<void> {
+     if (this.#ready) return Promise.resolve();
+     if (this.#flight === undefined) {
+-      this.#flight = this.#build().then(() => { this.#ready = true; }).finally(() => { this.#flight = undefined; });
++      this.#flight = this.#build().then(() => { this.#ready = true; this.#flight = undefined; });
+     }
+     return this.#flight;
+   }

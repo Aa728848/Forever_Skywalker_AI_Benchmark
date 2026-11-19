@@ -1,0 +1,173 @@
+diff --git a/starter/src/workspace-index.ts b/starter/src/workspace-index.ts
+index 7d3b9f0..9644a11 100644
+--- a/starter/src/workspace-index.ts
++++ b/starter/src/workspace-index.ts
+@@ -1,87 +1,122 @@
+ import { hashText, type CachedFile, type IndexOptions, type IndexStats } from './ports.ts';
+ 
+-interface Entry { size: number; mtimeMs: number; hash: string; symbols: string[] }
++interface Entry { readonly size: number; readonly mtimeMs: number; readonly hash: string; readonly symbols: readonly string[] }
++interface Published { readonly files: ReadonlyMap<string, Entry>; readonly bySymbol: ReadonlyMap<string, readonly string[]> }
+ 
++const EMPTY: Published = { files: new Map(), bySymbol: new Map() };
++
++function invert(files: ReadonlyMap<string, Entry>): Map<string, readonly string[]> {
++  const sets = new Map<string, Set<string>>();
++  for (const [path, entry] of files) for (const symbol of entry.symbols) {
++    let set = sets.get(symbol);
++    if (set === undefined) sets.set(symbol, set = new Set());
++    set.add(path);
++  }
++  const result = new Map<string, readonly string[]>();
++  for (const [symbol, set] of sets) result.set(symbol, Object.freeze([...set].sort()));
++  return result;
++}
++
++/**
++ * 增量工作区索引：构建与刷新都在私有副本上完成，最后一次性替换已发布视图；
++ * 未处理的变更通知在构建与刷新期间一直保留，失败的批次放回待处理队列。
++ */
+ export class WorkspaceIndex {
+   readonly #options: IndexOptions;
+-  readonly #files = new Map<string, Entry>();
+-  readonly #bySymbol = new Map<string, Set<string>>();
++  readonly #resolution: number;
++  #published: Published = EMPTY;
+   #ready = false;
+-  #pending: string[] = [];
++  #flight: Promise<void> | undefined;
++  readonly #pending = new Set<string>();
++  #queue: Promise<void> = Promise.resolve();
+   #parses = 0;
+ 
+   constructor(options: IndexOptions) {
++    const resolution = options.mtimeResolutionMs ?? 1000;
++    if (!Number.isSafeInteger(resolution) || resolution < 0) throw new RangeError('mtimeResolutionMs must be a non-negative safe integer');
+     this.#options = options;
++    this.#resolution = resolution;
+   }
+ 
+-  #add(path: string, entry: Entry): void {
+-    this.#remove(path);
+-    this.#files.set(path, entry);
+-    for (const symbol of entry.symbols) {
+-      let set = this.#bySymbol.get(symbol);
+-      if (!set) this.#bySymbol.set(symbol, set = new Set());
+-      set.add(path);
+-    }
++  #parse(path: string, text: string): readonly string[] {
++    this.#parses++;
++    return Object.freeze([...new Set(this.#options.parse(path, text))]);
+   }
+ 
+-  #remove(path: string): void {
+-    const entry = this.#files.get(path);
+-    if (!entry) return;
+-    for (const symbol of entry.symbols) this.#bySymbol.get(symbol)?.delete(path);
+-    this.#files.delete(path);
++  ensureReady(): Promise<void> {
++    if (this.#ready) return Promise.resolve();
++    if (this.#flight === undefined) {
++      this.#flight = this.#build().then(() => { this.#ready = true; }).finally(() => { this.#flight = undefined; });
++    }
++    return this.#flight;
+   }
+ 
+-  async ensureReady(): Promise<void> {
+-    if (this.#ready) return;
+-    const { fs, cache, parse } = this.#options;
++  async #build(): Promise<void> {
++    const { fs, cache } = this.#options;
+     const saved = await cache.load();
+     const cached = new Map((saved?.files ?? []).map(file => [file.path, file]));
++    const files = new Map<string, Entry>();
+     for (const path of await fs.list()) {
+       const stat = await fs.stat(path);
+-      if (!stat) continue;
++      if (stat === null) continue;
+       const previous = cached.get(path);
+-      if (previous && previous.size === stat.size && previous.mtimeMs === stat.mtimeMs) {
+-        this.#add(path, { size: stat.size, mtimeMs: stat.mtimeMs, hash: previous.hash, symbols: [...previous.symbols] });
+-        continue;
+-      }
++      const trusted = previous !== undefined && saved !== null && previous.size === stat.size && previous.mtimeMs === stat.mtimeMs
++        && saved.savedAt - previous.mtimeMs >= this.#resolution;
++      if (trusted) { files.set(path, { size: stat.size, mtimeMs: stat.mtimeMs, hash: previous.hash, symbols: Object.freeze([...previous.symbols]) }); continue; }
+       const text = await fs.read(path);
+       if (text === null) continue;
+-      this.#parses++;
+-      this.#add(path, { size: stat.size, mtimeMs: stat.mtimeMs, hash: hashText(text), symbols: [...parse(path, text)] });
++      const hash = hashText(text);
++      const symbols = previous !== undefined && previous.hash === hash ? Object.freeze([...previous.symbols]) : this.#parse(path, text);
++      files.set(path, { size: stat.size, mtimeMs: stat.mtimeMs, hash, symbols });
+     }
+-    this.#pending = [];
+-    this.#ready = true;
+-    await this.#save();
++    await this.#publish(files);
+   }
+ 
+-  async #save(): Promise<void> {
+-    const files = [...this.#files].map(([path, entry]): CachedFile => ({ path, ...entry }));
+-    await this.#options.cache.save({ savedAt: this.#options.now(), files });
++  async #publish(files: Map<string, Entry>): Promise<void> {
++    this.#published = { files, bySymbol: invert(files) };
++    const snapshot = { savedAt: this.#options.now(), files: [...files].map(([path, entry]): CachedFile => ({ path, ...entry })) };
++    try { await this.#options.cache.save(snapshot); } catch { /* 缓存是加速手段，保存失败不影响已发布的索引。 */ }
+   }
+ 
+   notify(path: string): void {
+-    this.#pending.push(path);
++    if (typeof path !== 'string' || path === '') throw new TypeError('path must be a non-empty string');
++    this.#pending.add(path);
+   }
+ 
+-  async flush(): Promise<void> {
++  flush(): Promise<void> {
++    const run = this.#queue.then(() => this.#flushBatch());
++    this.#queue = run.catch(() => undefined);
++    return run;
++  }
++
++  async #flushBatch(): Promise<void> {
+     await this.ensureReady();
+-    const batch = this.#pending;
+-    this.#pending = [];
+-    for (const path of batch) {
+-      const stat = await this.#options.fs.stat(path);
+-      const text = stat ? await this.#options.fs.read(path) : null;
+-      if (!stat || text === null) { this.#remove(path); continue; }
+-      this.#parses++;
+-      this.#add(path, { size: stat.size, mtimeMs: stat.mtimeMs, hash: hashText(text), symbols: [...this.#options.parse(path, text)] });
++    if (this.#pending.size === 0) return;
++    const batch = [...this.#pending];
++    this.#pending.clear();
++    try {
++      const files = new Map(this.#published.files);
++      for (const path of batch) {
++        const stat = await this.#options.fs.stat(path);
++        const text = stat === null ? null : await this.#options.fs.read(path);
++        if (stat === null || text === null) { files.delete(path); continue; }
++        const hash = hashText(text);
++        const current = files.get(path);
++        const symbols = current !== undefined && current.hash === hash ? current.symbols : this.#parse(path, text);
++        files.set(path, { size: stat.size, mtimeMs: stat.mtimeMs, hash, symbols });
++      }
++      await this.#publish(files);
++    } catch (error) {
++      for (const path of batch) this.#pending.add(path);
++      throw error;
+     }
+-    await this.#save();
+   }
+ 
+   query(name: string): readonly string[] {
+-    return [...(this.#bySymbol.get(name) ?? [])].sort();
++    return this.#published.bySymbol.get(name) ?? Object.freeze([]);
+   }
+ 
+   stats(): IndexStats {
+-    return { ready: this.#ready, files: this.#files.size, pending: this.#pending.length, parses: this.#parses };
++    return Object.freeze({ ready: this.#ready, files: this.#published.files.size, pending: this.#pending.size, parses: this.#parses });
+   }
+ }

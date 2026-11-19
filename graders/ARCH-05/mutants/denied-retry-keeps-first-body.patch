@@ -1,0 +1,13 @@
+diff --git a/starter/src/ledger.ts b/starter/src/ledger.ts
+index cbcfb70..62937d1 100644
+--- a/starter/src/ledger.ts
++++ b/starter/src/ledger.ts
+@@ -107,7 +107,7 @@ export class DispatchLedger {
+       brief.runs++; brief.occupied++;
+       if (event.seq > brief.latestSeq) { brief.latestSeq = event.seq; brief.latestRun = ns; }
+     } else if (run.state === 'denied') {
+-      run.body = event.body; run.createdByCallId = event.callId;
++      run.createdByCallId = event.callId;
+     } else this.#counters.duplicates++;
+     run.attempts.push({ callId: event.callId, seq: event.seq, outcome: 'unknown' });
+     if (run.attempts.length > MAX_ATTEMPTS_SHOWN) run.attempts.splice(0, run.attempts.length - MAX_ATTEMPTS_SHOWN);

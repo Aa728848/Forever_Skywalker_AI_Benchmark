@@ -1,0 +1,50 @@
+[
+  {
+    "id": "tool-error-before-unknown",
+    "description": "聚合时先看 tool_error 再看 unknown，结局未知的尝试被提前释放。",
+    "patch": "graders/ARCH-05/mutants/tool-error-before-unknown.patch",
+    "expectedFailures": [
+      "hidden/aggregation-priority-table"
+    ]
+  },
+  {
+    "id": "denied-retry-keeps-first-body",
+    "description": "被拒运行的重试认领了命名空间，却保留第一次的错误正文。",
+    "patch": "graders/ARCH-05/mutants/denied-retry-keeps-first-body.patch",
+    "expectedFailures": [
+      "hidden/denied-retry-reclaims-namespace"
+    ]
+  },
+  {
+    "id": "capacity-counts-own-run",
+    "description": "容量判定没有排除本次调用自己写进日志的运行，最后一个名额被误拒。",
+    "patch": "graders/ARCH-05/mutants/capacity-counts-own-run.patch",
+    "expectedFailures": [
+      "hidden/guard-capacity-excludes-own-call"
+    ]
+  },
+  {
+    "id": "reservation-shared-across-issuers",
+    "description": "预约只按命名空间登记，不同签发方的同名命名空间互相阻挡。",
+    "patch": "graders/ARCH-05/mutants/reservation-shared-across-issuers.patch",
+    "expectedFailures": [
+      "hidden/guard-reservations-per-issuer-ttl-and-idempotent"
+    ]
+  },
+  {
+    "id": "busy-by-scanning-all-runs",
+    "description": "判断工作项是否占用时扫描全部运行，长会话折叠退化为平方级。",
+    "patch": "graders/ARCH-05/mutants/busy-by-scanning-all-runs.patch",
+    "expectedFailures": [
+      "hidden/fold-scales-linearly"
+    ]
+  },
+  {
+    "id": "evict-newest-pending",
+    "description": "未结算表超限时淘汰的不是最早条目。",
+    "patch": "graders/ARCH-05/mutants/evict-newest-pending.patch",
+    "expectedFailures": [
+      "hidden/pending-table-evicts-oldest-and-stays-unknown"
+    ]
+  }
+]

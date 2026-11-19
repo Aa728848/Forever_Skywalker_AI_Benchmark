@@ -345,6 +345,84 @@
     "oracle": "参考实现通过全部检查，注入目标缺陷的起始版本必须失败；边界与状态性质由独立验证器检查。"
   },
   {
+    "id": "ARCH-05",
+    "version": "0.1.0",
+    "title": "派发账本：增量折叠、守卫与并行预约",
+    "domain": "耦合与解耦",
+    "difficulty": "extreme",
+    "track": "core",
+    "status": "fixture-ready",
+    "runtime": "typescript",
+    "sources": [
+      "dsh-chatgpt-subscription"
+    ],
+    "sourcePaths": [
+      "dsh-chatgpt-subscription/src/host/dispatch-ledger/ledger.ts",
+      "dsh-chatgpt-subscription/src/host/dispatch-ledger/guard.ts"
+    ],
+    "problem": "在独立任务仓库中实现或修复“派发账本：增量折叠、守卫与并行预约”。公开接口、输入规模和故障语义在题目发布前冻结；保持已有正确行为。",
+    "acceptance": [
+      "任意切分的增量折叠等于全量折叠且重放不重复计数",
+      "尝试结局按固定优先级聚合，守卫拒绝不释放运行",
+      "守卫容量排除本次调用自身，同一签发方的并行预约互斥"
+    ],
+    "publicChecks": "公开接口、正常样例及以下不变量：任意切分的增量折叠等于全量折叠且重放不重复计数；尝试结局按固定优先级聚合，守卫拒绝不释放运行；守卫容量排除本次调用自身，同一签发方的并行预约互斥。",
+    "hiddenChecks": "使用保留的随机种子、故障位置或事件交错，验证公开不变量；规模检查按相对增长判定。",
+    "oracle": "参考实现与结构不同的替代实现通过全部检查，起始版本与预声明的近似错误实现必须被检出；状态性质与独立全量折叠差分。"
+  },
+  {
+    "id": "PERF-05",
+    "version": "0.1.0",
+    "title": "增量工作区索引：批量刷新、懒构建与持久缓存",
+    "domain": "性能优化",
+    "difficulty": "extreme",
+    "track": "core",
+    "status": "fixture-ready",
+    "runtime": "typescript",
+    "sources": [
+      "cwtools-vscode"
+    ],
+    "sourcePaths": [
+      "cwtools-vscode/client/extension/indexing/indexService.ts",
+      "cwtools-vscode/client/extension/indexing/workspaceSymbolCache.ts"
+    ],
+    "problem": "在独立任务仓库中实现或修复“增量工作区索引：批量刷新、懒构建与持久缓存”。公开接口、输入规模和故障语义在题目发布前冻结；保持已有正确行为。",
+    "acceptance": [
+      "并发首次查询只构建一次，构建期间的变更不丢失",
+      "缓存命中只跳过真正未变的文件，增量结果等于全量重建",
+      "暖启动未变文件零解析，变化文件恰好解析一次"
+    ],
+    "publicChecks": "公开接口、正常样例及以下不变量：并发首次查询只构建一次，构建期间的变更不丢失；缓存命中只跳过真正未变的文件，增量结果等于全量重建；暖启动未变文件零解析，变化文件恰好解析一次。",
+    "hiddenChecks": "使用保留的随机种子、故障位置或事件交错，验证公开不变量；规模检查按相对增长判定。",
+    "oracle": "参考实现与结构不同的替代实现通过全部检查，起始版本与预声明的近似错误实现必须被检出；状态性质与独立全量折叠差分。"
+  },
+  {
+    "id": "STATE-05",
+    "version": "0.1.0",
+    "title": "运行账本：防抖落盘、内存上限与崩溃恢复",
+    "domain": "持久化与故障恢复",
+    "difficulty": "extreme",
+    "track": "core",
+    "status": "fixture-ready",
+    "runtime": "typescript",
+    "sources": [
+      "cwtools-vscode"
+    ],
+    "sourcePaths": [
+      "cwtools-vscode/client/extension/ai/runner/runLedger.ts",
+      "cwtools-vscode/client/extension/ai/runner/durableStorage.ts"
+    ],
+    "problem": "在独立任务仓库中实现或修复“运行账本：防抖落盘、内存上限与崩溃恢复”。公开接口、输入规模和故障语义在题目发布前冻结；保持已有正确行为。",
+    "acceptance": [
+      "每个运行的序号严格递增且重启后不复用",
+      "突发追加合并落盘，终态立即落盘，崩溃后恢复已落盘的事件",
+      "内存只保留有限个终态运行的事件，淘汰后可从磁盘完整回读"
+    ],
+    "publicChecks": "公开接口、正常样例及以下不变量：每个运行的序号严格递增且重启后不复用；突发追加合并落盘，终态立即落盘，崩溃后恢复已落盘的事件；内存只保留有限个终态运行的事件，淘汰后可从磁盘完整回读。",
+    "hiddenChecks": "使用保留的随机种子、故障位置或事件交错，验证公开不变量；规模检查按相对增长判定。",
+    "oracle": "参考实现与结构不同的替代实现通过全部检查，起始版本与预声明的近似错误实现必须被检出；状态性质与独立全量折叠差分。"
+  },
+  {
     "id": "INT-CWT",
     "version": "0.2.0",
     "title": "LSP、缓存与编辑器全链路",

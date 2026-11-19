@@ -1,0 +1,12 @@
+diff --git a/starter/src/workspace-index.ts b/starter/src/workspace-index.ts
+index 9644a11..9dc7baf 100644
+--- a/starter/src/workspace-index.ts
++++ b/starter/src/workspace-index.ts
+@@ -70,6 +70,7 @@ export class WorkspaceIndex {
+       files.set(path, { size: stat.size, mtimeMs: stat.mtimeMs, hash, symbols });
+     }
+     await this.#publish(files);
++    this.#pending.clear();
+   }
+ 
+   async #publish(files: Map<string, Entry>): Promise<void> {

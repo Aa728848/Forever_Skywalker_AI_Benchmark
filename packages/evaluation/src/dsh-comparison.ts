@@ -384,8 +384,8 @@ export function validateComparison(options: DshComparisonOptions): void {
   if (!Number.isSafeInteger(options.repeats) || options.repeats < 1 || options.repeats > 20) throw new Error('重复次数须为 1–20。');
   if (!Number.isSafeInteger(options.maxTokens) || options.maxTokens < 1) throw new Error('每次请求输出上限须为正整数。');
   if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 1000 || options.timeoutMs > 86_400_000) throw new Error('每次作答时间上限须为 1 秒至 24 小时。');
-  // 上限取 16：题库收缩到 16 题后，一次全量轮次最多就是 16 条作答，
-  // 允许一次全并行才有意义；再高只会摊薄同一份模型配额并加剧限流与容器争用。
+  // 上限取 16：并行作答共享同一份模型配额与本机容器资源，再高只会摊薄配额并加剧限流与容器争用；
+  // 它与题库规模无关（题库超过 16 题时按 16 路并行分批推进）。
   const concurrency = options.concurrency ?? 1;
   if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 16) throw new Error('并行度须为 1–16 的整数。');
 }

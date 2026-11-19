@@ -4,10 +4,10 @@
 
 接手继续开发时先读 `docs/handoff.md`，按执行项及验收证据更新交接状态。
 
-- 当前状态：题库为16题（12核心+4集成），全部fixture-ready；Docker/WSL与固定Linux镜像已配置。2026-11-19起题面只写故障现象与契约，starter不含缺陷注释，集成题来源清单不下发（守卫测试见`packages/tasks/src/tasks.test.ts`）；改写题面时保持`graders/<ID>/README.md`的“隐藏检查→题面条款”对照。发布校准（题目 ready、性能环境）待验收，不得冒称正式成绩。
+- 当前状态：题库为19题（15核心+4集成，核心题覆盖12个能力域、每域至少一道），全部fixture-ready；Docker/WSL与固定Linux镜像已配置。2026-11-19起题面只写故障现象与契约，starter不含缺陷注释，集成题来源清单不下发（守卫测试见`packages/tasks/src/tasks.test.ts`）；改写题面时保持`graders/<ID>/README.md`的“隐藏检查→题面条款”对照。发布校准（题目 ready、性能环境）待验收，不得冒称正式成绩。
 - 评分链路：受控执行 → 百分制成绩（`scoreExecution`，规则0.3.0：五组40/20/20/10/10，组内按通过权重比例计分，含失败关键项的组记0；合格=关键项全过且执行无异常；manifest的group/weight/critical即评分）。代码质量分、模型裁判与静态客观分已移除，评分不调用任何模型；`pnpm score:rehearse` 演示完整链路。缺结论时保持 `null`、总分待定，不得用假设分补齐。预览分数不是正式成绩。
 - 0.1.0/0.2.0 是含代码质量分的旧规则成绩，只读识别、不与新成绩合并；不得重新引入质量分或裁判，除非用户明确要求。
-- 题目审查与加难记录见 `docs/task-quality-review.md`；16题都有 `graders/<ID>/mutants.json`。修改题目时，除三向外运行 `pnpm task:mutants <ID>`。目标检出项预声明，额外交叉断言失败原样保留；缺测/编译失败不得计为有效检出。真实模型区分度与难度仍待校准。
+- 题目审查与加难记录见 `docs/task-quality-review.md`；19题都有 `graders/<ID>/mutants.json`。修改题目时，除三向外运行 `pnpm task:mutants <ID>`。目标检出项预声明，额外交叉断言失败原样保留；缺测/编译失败不得计为有效检出。真实模型区分度与难度仍待校准。
 - 题目执行状态在 `catalog/tasks.json` 的 `status` 字段：`designed` → `fixture-ready` → `calibrating` → `ready`；没有题目包就不得标成 `fixture-ready`。
 - 优先功能正确与最小改动，不改动七个来源仓库，不顺带重构。
 - 协议在 `packages/contracts` 维护，评分核心不引入文件、网络或模型调用。

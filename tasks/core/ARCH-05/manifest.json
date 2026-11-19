@@ -1,0 +1,202 @@
+{
+  "schemaVersion": "0.1.0",
+  "taskId": "ARCH-05",
+  "taskVersion": "0.1.0",
+  "title": "派发账本：增量折叠、守卫与并行预约",
+  "runtime": "typescript",
+  "runtimeRange": "node >=24.14.1 <25",
+  "workspace": {
+    "entries": [
+      {
+        "from": "task.md",
+        "to": "TASK.md"
+      },
+      {
+        "from": "starter",
+        "to": "starter"
+      },
+      {
+        "from": "public-tests",
+        "to": "public-tests"
+      }
+    ]
+  },
+  "commands": {
+    "public": [
+      "node",
+      "--test",
+      "--test-isolation=process",
+      "--test-reporter=tap",
+      "public-tests/**/*.test.ts"
+    ],
+    "hidden": [
+      "node",
+      "--test",
+      "--test-isolation=process",
+      "--test-reporter=tap",
+      "__checks__/**/*.test.ts"
+    ]
+  },
+  "grader": {
+    "checks": "graders/ARCH-05/checks",
+    "referencePatch": "graders/ARCH-05/reference.patch",
+    "alternative": "graders/ARCH-05/alternative",
+    "defectDetectors": [
+      "public/incremental-matches-full-fold",
+      "hidden/aggregation-priority-table",
+      "hidden/denied-retry-reclaims-namespace",
+      "hidden/pending-table-evicts-oldest-and-stays-unknown",
+      "hidden/seeded-stream-matches-independent-fold",
+      "hidden/invalid-batch-is-atomic",
+      "hidden/snapshot-is-frozen-and-isolated",
+      "hidden/guard-capacity-excludes-own-call",
+      "hidden/guard-reservations-per-issuer-ttl-and-idempotent",
+      "hidden/guard-brief-busy-and-denied-retry-allowed",
+      "hidden/fold-scales-linearly"
+    ]
+  },
+  "limits": {
+    "timeoutMs": 60000,
+    "memoryMb": 512,
+    "cpus": 1,
+    "network": false
+  },
+  "checks": [
+    {
+      "id": "public/dispatch-success-report-ready",
+      "kind": "public",
+      "group": "behavior",
+      "weight": 2,
+      "critical": true,
+      "summary": "派发、成功结局与 ready 报告折叠出 completed 运行与 closed 工作项。"
+    },
+    {
+      "id": "public/tool-error-releases-run",
+      "kind": "public",
+      "group": "behavior",
+      "weight": 1,
+      "critical": false,
+      "summary": "唯一尝试 tool_error 时运行以 dispatch_failed 释放。"
+    },
+    {
+      "id": "public/guard-rejects-duplicate-namespace",
+      "kind": "public",
+      "group": "boundary",
+      "weight": 1,
+      "critical": false,
+      "summary": "已占用的命名空间被守卫以 MANDATE_DUPLICATE 拒绝。"
+    },
+    {
+      "id": "public/incremental-matches-full-fold",
+      "kind": "public",
+      "group": "state",
+      "weight": 1,
+      "critical": true,
+      "summary": "重叠批次的增量折叠等于全量折叠。"
+    },
+    {
+      "id": "hidden/aggregation-priority-table",
+      "kind": "hidden",
+      "group": "behavior",
+      "weight": 2,
+      "critical": true,
+      "summary": "尝试结局按 succeeded > unknown > tool_error > 全部被拒 聚合。"
+    },
+    {
+      "id": "hidden/denied-retry-reclaims-namespace",
+      "kind": "hidden",
+      "group": "behavior",
+      "weight": 2,
+      "critical": true,
+      "summary": "被拒运行的重试认领命名空间并替换正文，不计重复。"
+    },
+    {
+      "id": "hidden/report-transitions-and-history",
+      "kind": "hidden",
+      "group": "behavior",
+      "weight": 2,
+      "critical": false,
+      "summary": "报告状态映射、报告优先、释放历史与孤儿报告。"
+    },
+    {
+      "id": "hidden/guard-brief-busy-and-denied-retry-allowed",
+      "kind": "hidden",
+      "group": "behavior",
+      "weight": 2,
+      "critical": true,
+      "summary": "守卫的重复、工作项占用与被拒重试放行。"
+    },
+    {
+      "id": "hidden/invalid-batch-is-atomic",
+      "kind": "hidden",
+      "group": "boundary",
+      "weight": 2,
+      "critical": true,
+      "summary": "不合法事件使整个批次以 TypeError 失败且无部分修改。"
+    },
+    {
+      "id": "hidden/guard-capacity-excludes-own-call",
+      "kind": "hidden",
+      "group": "boundary",
+      "weight": 2,
+      "critical": true,
+      "summary": "容量判定排除本次调用自己的运行，恰好到上限时放行。"
+    },
+    {
+      "id": "hidden/seeded-stream-matches-independent-fold",
+      "kind": "hidden",
+      "group": "state",
+      "weight": 3,
+      "critical": true,
+      "summary": "固定种子事件流与独立全量折叠差分，含任意切分与重放。"
+    },
+    {
+      "id": "hidden/snapshot-is-frozen-and-isolated",
+      "kind": "hidden",
+      "group": "state",
+      "weight": 1,
+      "critical": false,
+      "summary": "快照深冻结且不随后续折叠变化。"
+    },
+    {
+      "id": "hidden/guard-reservations-per-issuer-ttl-and-idempotent",
+      "kind": "hidden",
+      "group": "state",
+      "weight": 2,
+      "critical": true,
+      "summary": "预约按签发方隔离、同调用幂等、过期与表满淘汰。"
+    },
+    {
+      "id": "hidden/brief-states-and-latest-run",
+      "kind": "hidden",
+      "group": "regression",
+      "weight": 1,
+      "critical": false,
+      "summary": "工作项 occupied/closed/free、最新运行与占用计数。"
+    },
+    {
+      "id": "hidden/display-caps-keep-complete-totals",
+      "kind": "hidden",
+      "group": "regression",
+      "weight": 1,
+      "critical": false,
+      "summary": "展示尝试与释放历史有上限，聚合计数完整。"
+    },
+    {
+      "id": "hidden/pending-table-evicts-oldest-and-stays-unknown",
+      "kind": "hidden",
+      "group": "resources",
+      "weight": 1,
+      "critical": false,
+      "summary": "未结算表淘汰最早条目，被淘汰的尝试保持未结算。"
+    },
+    {
+      "id": "hidden/fold-scales-linearly",
+      "kind": "hidden",
+      "group": "resources",
+      "weight": 2,
+      "critical": true,
+      "summary": "事件量扩大 4 倍时折叠耗时不超线性增长。"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+diff --git a/starter/src/workspace-index.ts b/starter/src/workspace-index.ts
+index 9644a11..552541c 100644
+--- a/starter/src/workspace-index.ts
++++ b/starter/src/workspace-index.ts
+@@ -60,8 +60,7 @@ export class WorkspaceIndex {
+       const stat = await fs.stat(path);
+       if (stat === null) continue;
+       const previous = cached.get(path);
+-      const trusted = previous !== undefined && saved !== null && previous.size === stat.size && previous.mtimeMs === stat.mtimeMs
+-        && saved.savedAt - previous.mtimeMs >= this.#resolution;
++      const trusted = previous !== undefined && saved !== null && previous.size === stat.size && previous.mtimeMs === stat.mtimeMs;
+       if (trusted) { files.set(path, { size: stat.size, mtimeMs: stat.mtimeMs, hash: previous.hash, symbols: Object.freeze([...previous.symbols]) }); continue; }
+       const text = await fs.read(path);
+       if (text === null) continue;

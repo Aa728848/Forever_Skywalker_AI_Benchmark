@@ -1,0 +1,13 @@
+diff --git a/starter/src/ledger.ts b/starter/src/ledger.ts
+index cbcfb70..866fc33 100644
+--- a/starter/src/ledger.ts
++++ b/starter/src/ledger.ts
+@@ -115,7 +115,7 @@ export class DispatchLedger {
+     this.#pending.delete(event.callId);
+     this.#pending.set(event.callId, ns);
+     while (this.#pending.size > MAX_PENDING) {
+-      const oldest = this.#pending.keys().next().value as string;
++      const oldest = [...this.#pending.keys()].at(-2) as string;
+       this.#pending.delete(oldest); this.#counters.evictedPending++;
+     }
+     this.#settle(run);

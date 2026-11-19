@@ -1,0 +1,35 @@
+diff --git a/starter/src/run-ledger.ts b/starter/src/run-ledger.ts
+index 4617452..48500f7 100644
+--- a/starter/src/run-ledger.ts
++++ b/starter/src/run-ledger.ts
+@@ -115,13 +115,6 @@ export class RunLedger {
+   }
+ 
+   async #write(run: Run, batch: readonly RunEvent[], status: RunStatus): Promise<void> {
+-    const events = await open(join(run.directory, EVENTS_FILE), 'a');
+-    try {
+-      await events.appendFile(batch.map(event => JSON.stringify(event) + '\n').join(''), 'utf8');
+-      await events.sync();
+-    } finally { await events.close(); }
+-    this.#writes++;
+-    this.#checkpoint?.('events-written', run.runId);
+     const stableSequence = batch[batch.length - 1]!.sequence;
+     const target = join(run.directory, STATE_FILE);
+     const temporary = target + '.tmp';
+@@ -132,8 +125,15 @@ export class RunLedger {
+       await state.sync();
+     } finally { await state.close(); }
+     await rename(temporary, target);
+-    run.stable = stableSequence;
+     this.#checkpoint?.('state-written', run.runId);
++    const events = await open(join(run.directory, EVENTS_FILE), 'a');
++    try {
++      await events.appendFile(batch.map(event => JSON.stringify(event) + '\n').join(''), 'utf8');
++      await events.sync();
++    } finally { await events.close(); }
++    this.#writes++;
++    run.stable = stableSequence;
++    this.#checkpoint?.('events-written', run.runId);
+   }
+ 
+   async flush(runId?: string): Promise<void> {

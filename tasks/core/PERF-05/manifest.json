@@ -1,0 +1,183 @@
+{
+  "schemaVersion": "0.1.0",
+  "taskId": "PERF-05",
+  "taskVersion": "0.1.0",
+  "title": "增量工作区索引：批量刷新、懒构建与持久缓存",
+  "runtime": "typescript",
+  "runtimeRange": "node >=24.14.1 <25",
+  "workspace": {
+    "entries": [
+      {
+        "from": "task.md",
+        "to": "TASK.md"
+      },
+      {
+        "from": "starter",
+        "to": "starter"
+      },
+      {
+        "from": "public-tests",
+        "to": "public-tests"
+      }
+    ]
+  },
+  "commands": {
+    "public": [
+      "node",
+      "--test",
+      "--test-isolation=process",
+      "--test-reporter=tap",
+      "public-tests/**/*.test.ts"
+    ],
+    "hidden": [
+      "node",
+      "--test",
+      "--test-isolation=process",
+      "--test-reporter=tap",
+      "__checks__/**/*.test.ts"
+    ]
+  },
+  "grader": {
+    "checks": "graders/PERF-05/checks",
+    "referencePatch": "graders/PERF-05/reference.patch",
+    "alternative": "graders/PERF-05/alternative",
+    "defectDetectors": [
+      "hidden/concurrent-ensure-ready-builds-once",
+      "hidden/build-failure-propagates-and-retries",
+      "hidden/notifications-during-build-are-not-lost",
+      "hidden/query-sees-only-published-index",
+      "hidden/racily-clean-entries-are-verified",
+      "hidden/coalesced-notifications-parse-each-path-once",
+      "hidden/flush-serializes-and-keeps-late-notifications",
+      "hidden/query-results-sorted-and-isolated"
+    ]
+  },
+  "limits": {
+    "timeoutMs": 60000,
+    "memoryMb": 512,
+    "cpus": 1,
+    "network": false
+  },
+  "checks": [
+    {
+      "id": "public/build-and-query",
+      "kind": "public",
+      "group": "behavior",
+      "weight": 2,
+      "critical": true,
+      "summary": "首次构建后按符号查询定义文件。"
+    },
+    {
+      "id": "public/incremental-change-updates-query",
+      "kind": "public",
+      "group": "behavior",
+      "weight": 1,
+      "critical": false,
+      "summary": "通知并刷新后查询反映新内容。"
+    },
+    {
+      "id": "hidden/racily-clean-entries-are-verified",
+      "kind": "hidden",
+      "group": "behavior",
+      "weight": 3,
+      "critical": true,
+      "summary": "同一时间粒度内改写、大小与时间不变的文件按内容复核。"
+    },
+    {
+      "id": "hidden/deletes-and-recreations",
+      "kind": "hidden",
+      "group": "behavior",
+      "weight": 1,
+      "critical": false,
+      "summary": "删除与重建文件后索引一致。"
+    },
+    {
+      "id": "hidden/seeded-churn-matches-full-rebuild",
+      "kind": "hidden",
+      "group": "behavior",
+      "weight": 3,
+      "critical": true,
+      "summary": "固定种子的改写、删除、通知与刷新交错后结果等于全新全量构建。"
+    },
+    {
+      "id": "hidden/build-failure-propagates-and-retries",
+      "kind": "hidden",
+      "group": "boundary",
+      "weight": 2,
+      "critical": true,
+      "summary": "构建失败同时传给所有等待者，之后可重新构建。"
+    },
+    {
+      "id": "hidden/query-results-sorted-and-isolated",
+      "kind": "hidden",
+      "group": "boundary",
+      "weight": 1,
+      "critical": false,
+      "summary": "查询结果有序且与索引隔离，非法参数被拒绝。"
+    },
+    {
+      "id": "hidden/concurrent-ensure-ready-builds-once",
+      "kind": "hidden",
+      "group": "state",
+      "weight": 2,
+      "critical": true,
+      "summary": "并发首次查询只构建一次。"
+    },
+    {
+      "id": "hidden/notifications-during-build-are-not-lost",
+      "kind": "hidden",
+      "group": "state",
+      "weight": 2,
+      "critical": true,
+      "summary": "构建期间到达的变更通知不丢失。"
+    },
+    {
+      "id": "hidden/query-sees-only-published-index",
+      "kind": "hidden",
+      "group": "state",
+      "weight": 2,
+      "critical": true,
+      "summary": "构建与刷新期间查询只看到上一次完整发布的结果。"
+    },
+    {
+      "id": "hidden/flush-serializes-and-keeps-late-notifications",
+      "kind": "hidden",
+      "group": "state",
+      "weight": 2,
+      "critical": true,
+      "summary": "刷新按序执行，迟到通知与失败批次留给下一次刷新。"
+    },
+    {
+      "id": "public/warm-start-uses-cache",
+      "kind": "public",
+      "group": "regression",
+      "weight": 1,
+      "critical": false,
+      "summary": "暖启动复用缓存，不重新解析。"
+    },
+    {
+      "id": "hidden/cache-saved-after-publish-and-reloadable",
+      "kind": "hidden",
+      "group": "regression",
+      "weight": 1,
+      "critical": false,
+      "summary": "发布后保存的缓存可供新实例复用。"
+    },
+    {
+      "id": "hidden/warm-start-skips-unchanged-files",
+      "kind": "hidden",
+      "group": "resources",
+      "weight": 2,
+      "critical": true,
+      "summary": "暖启动时可信的未变文件既不读取也不解析。"
+    },
+    {
+      "id": "hidden/coalesced-notifications-parse-each-path-once",
+      "kind": "hidden",
+      "group": "resources",
+      "weight": 2,
+      "critical": true,
+      "summary": "同一路径的通知合并，内容未变的文件不重新解析。"
+    }
+  ]
+}

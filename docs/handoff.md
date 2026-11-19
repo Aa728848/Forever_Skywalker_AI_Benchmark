@@ -1,5 +1,19 @@
 # 开发交接与执行手册
 
+## 2026-11-19 新增三道极难核心题 ARCH-05、PERF-05、STATE-05
+
+用户要求从 cwtools-vscode 与 dsh-chatgpt-subscription 再出算法、解耦、优化、竞态类题目，扩充 3 道极难题。按用户选择做成独立核心题，放入现有能力域；核心题扩到 15 道（目录规则改为每个能力域至少一道），题库共 19 道。设计、取舍与教训见 [新增三道极难核心题](notes/implemented/feature/2026-11-19-three-extreme-core-tasks.md)。
+
+| 题目 | 来源机制 | 检查（公开+隐藏） | 近似错误实现 |
+| --- | --- | --- | --- |
+| ARCH-05 派发账本 | subscription `host/dispatch-ledger` | 4+13 | 6/6 |
+| PERF-05 增量工作区索引 | cwtools `indexing/indexService.ts` | 3+12 | 6/6 |
+| STATE-05 运行账本 | cwtools `ai/runner/runLedger.ts` | 3+9 | 6/6 |
+
+**验证**：三题由 `node scripts/newtask.ts` 生成并三向通过；`pnpm container:trial --all --alternatives` 在固定镜像上 19/19（参考与替代 100/100，未修改的 starter 基线：ARCH-05/PERF-05/STATE-05 各 10、INT-TRADING 80、LSP/BND/PERF-04 各 50、LIFE-04 44.29、API-04 与 INT-VERIFIER 各 40，其余 0–30）；类型检查通过，vitest 除既有不稳定的 `launches.test.ts` 外全部通过；e2e 题数断言改为 19；配置页 e2e 的偶发失败定位为等待 `/api/config/models` 冷读本机 DSH 模型目录超过默认 5 秒，等待上限改为 30 秒后连跑 3 次 14/14。
+
+**注意**：新题难度标签 extreme 尚未经实测校准；并行度上限仍为 16（理由改为配额与容器资源，与题库规模无关）。
+
 ## 2026-11-19 移除代码质量分、裁判与静态客观分（评分规则 0.3.0）
 
 用户决定移除质量分评测与裁判，静态分析一起移除；成绩改为可用验证百分制。决策见 [移除代码质量分与裁判](notes/implemented/architecture/2026-11-19-remove-quality-and-judge.md)，规则见 [评分标准](scoring.md)。

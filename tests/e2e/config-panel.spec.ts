@@ -37,7 +37,8 @@ const configPanel = (page: Page) => page.locator('section').filter({ has: page.l
 async function openConfigTab(page: Page): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: '配置', exact: true }).click();
-  await expect(configPanel(page).locator('.config-grid')).toBeVisible();
+  // 配置页要等 /api/config/models 读完本机 DSH 模型目录才渲染，冷读可能超过默认 5 秒。
+  await expect(configPanel(page).locator('.config-grid')).toBeVisible({ timeout: 30_000 });
 }
 
 /** 只读键与它们各自的不可改原因（apps/api/src/config.ts 的 readOnlyKeyReasons）。 */
@@ -93,6 +94,7 @@ test('未输入令牌时写操作被拒绝并提示；输入令牌后写入 .env
   // 刷新页面后新值仍在（API 按保存后的快照重算视图）。
   await page.reload();
   await page.getByRole('button', { name: '配置', exact: true }).click();
+  await expect(configPanel(page).locator('.config-grid')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('#config-BENCH_DSH_PRESETS')).toHaveValue('ptc');
   await expect(page.locator('#config-token')).toHaveValue(token);
   await page.screenshot({ path: testInfo.outputPath('config-panel.png'), fullPage: true });

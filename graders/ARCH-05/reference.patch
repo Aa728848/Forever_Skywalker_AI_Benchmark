@@ -1,0 +1,299 @@
+diff --git a/starter/src/ledger.ts b/starter/src/ledger.ts
+index 4b1d2ed..cbcfb70 100644
+--- a/starter/src/ledger.ts
++++ b/starter/src/ledger.ts
+@@ -1,6 +1,6 @@
+ import {
+-  MAX_ATTEMPTS_SHOWN, MAX_RELEASED_HISTORY, namespaceKey,
+-  type BriefState, type LedgerAttempt, type LedgerEvent, type LedgerRun, type LedgerSnapshot,
++  MAX_ATTEMPTS_SHOWN, MAX_PENDING, MAX_RELEASED_HISTORY, namespaceKey,
++  type AttemptOutcome, type BriefState, type LedgerAttempt, type LedgerEvent, type LedgerRun, type LedgerSnapshot,
+   type ReleasedEntry, type RunRelease, type RunState,
+ } from './events.ts';
+ 
+@@ -12,11 +12,28 @@ interface Run {
+   report: { status: string; seq: number; at: number } | undefined;
+   releasedHistory: ReleasedEntry[];
+ }
++interface Brief { occupied: number; closed: number; latestRun: string; latestSeq: number; runs: number }
++
++const outcomes = new Set(['succeeded', 'tool_error', 'guard_denied']);
++const text = (value: unknown): boolean => typeof value === 'string' && value !== '';
++const count = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) > 0;
++
++function validate(event: LedgerEvent): void {
++  if (event === null || typeof event !== 'object') throw new TypeError('event must be an object');
++  if (!count(event.seq) || !Number.isFinite(event.at)) throw new TypeError('invalid seq or at');
++  if (event.type === 'dispatch') {
++    if (![event.callId, event.brief, event.run, event.idem].every(text) || typeof event.body !== 'string') throw new TypeError('invalid dispatch');
++  } else if (event.type === 'result') {
++    if (!text(event.callId) || !outcomes.has(event.outcome)) throw new TypeError('invalid result');
++  } else if (event.type === 'report') {
++    if (![event.brief, event.run, event.idem, event.status].every(text)) throw new TypeError('invalid report');
++  } else throw new TypeError('unknown event type');
++}
+ 
+ function aggregate(totals: Totals): RunState {
+   if (totals.succeeded > 0) return 'booked';
+-  if (totals.toolError > 0) return 'released';
+   if (totals.unknown > 0) return 'booked';
++  if (totals.toolError > 0) return 'released';
+   if (totals.total > 0 && totals.guardDenied === totals.total) return 'denied';
+   return 'booked';
+ }
+@@ -27,74 +44,91 @@ function transition(status: string): { state: RunState; release?: RunRelease } {
+   return { state: 'blocked' };
+ }
+ 
++const occupiedState = (state: RunState): boolean => state === 'booked' || state === 'blocked';
++const outcomeKey = { succeeded: 'succeeded', unknown: 'unknown', tool_error: 'toolError', guard_denied: 'guardDenied' } as const;
++
++/**
++ * 增量折叠：每个事件只触及它自己的运行与工作项计数，因此摊还为常数时间；
++ * 快照在调用时一次性物化并冻结。
++ */
+ export class DispatchLedger {
+   #lastSeq = 0;
+   readonly #runs = new Map<string, Run>();
+-  #briefs = new Map<string, BriefState>();
++  readonly #briefs = new Map<string, Brief>();
+   readonly #pending = new Map<string, string>();
+   readonly #counters = { duplicates: 0, briefBusy: 0, orphanReports: 0, evictedPending: 0 };
+ 
+   constructor(events: readonly LedgerEvent[] = []) { this.apply(events); }
+ 
+   apply(events: readonly LedgerEvent[]): void {
+-    for (const event of events) {
+-      this.#lastSeq = Math.max(this.#lastSeq, event.seq);
++    const batch = [...events];
++    for (const event of batch) validate(event);
++    for (const event of batch) {
++      if (event.seq <= this.#lastSeq) continue;
++      this.#lastSeq = event.seq;
+       if (event.type === 'dispatch') this.#dispatch(event);
+-      else if (event.type === 'result') this.#result(event);
++      else if (event.type === 'result') this.#result(event.callId, event.outcome);
+       else this.#report(event);
+-      this.#rebuildBriefs();
+     }
+   }
+ 
+-  #rebuildBriefs(): void {
+-    const briefs = new Map<string, BriefState>();
+-    const latest = new Map<string, number>();
+-    for (const run of this.#runs.values()) {
+-      const current = briefs.get(run.brief);
+-      const occupied = run.state === 'booked' || run.state === 'blocked';
+-      const state = current?.state === 'occupied' || occupied ? 'occupied' : current?.state === 'closed' || run.state === 'completed' ? 'closed' : 'free';
+-      const newer = run.seq > (latest.get(run.brief) ?? 0);
+-      if (newer) latest.set(run.brief, run.seq);
+-      briefs.set(run.brief, { brief: run.brief, state, latestRun: newer ? run.ns : current!.latestRun, runs: (current?.runs ?? 0) + 1 });
+-    }
+-    this.#briefs = briefs;
++  #brief(name: string): Brief {
++    let brief = this.#briefs.get(name);
++    if (brief === undefined) { brief = { occupied: 0, closed: 0, latestRun: '', latestSeq: 0, runs: 0 }; this.#briefs.set(name, brief); }
++    return brief;
++  }
++
++  #setState(run: Run, state: RunState, release: RunRelease | undefined): void {
++    const brief = this.#brief(run.brief);
++    if (occupiedState(run.state)) brief.occupied--;
++    if (run.state === 'completed') brief.closed--;
++    run.state = state; run.release = release;
++    if (occupiedState(state)) brief.occupied++;
++    if (state === 'completed') brief.closed++;
+   }
+ 
+   #settle(run: Run): void {
+     if (run.report !== undefined) return;
+     const state = aggregate(run.totals);
+-    run.state = state;
+-    run.release = state === 'released' ? 'dispatch_failed' : undefined;
++    if (state === run.state) return;
++    this.#setState(run, state, state === 'released' ? 'dispatch_failed' : undefined);
+   }
+ 
+   #dispatch(event: Extract<LedgerEvent, { type: 'dispatch' }>): void {
+     const ns = namespaceKey(event.brief, event.run, event.idem);
+     let run = this.#runs.get(ns);
+     if (run === undefined) {
+-      if (this.#briefs.get(event.brief)?.state === 'occupied') this.#counters.briefBusy++;
++      const brief = this.#brief(event.brief);
++      if (brief.occupied > 0) this.#counters.briefBusy++;
+       run = { ns, brief: event.brief, run: event.run, idem: event.idem, body: event.body, seq: event.seq, state: 'booked', release: undefined,
+         createdByCallId: event.callId, attempts: [], totals: { total: 0, succeeded: 0, unknown: 0, toolError: 0, guardDenied: 0 },
+         report: undefined, releasedHistory: [] };
+       this.#runs.set(ns, run);
++      brief.runs++; brief.occupied++;
++      if (event.seq > brief.latestSeq) { brief.latestSeq = event.seq; brief.latestRun = ns; }
++    } else if (run.state === 'denied') {
++      run.body = event.body; run.createdByCallId = event.callId;
+     } else this.#counters.duplicates++;
+     run.attempts.push({ callId: event.callId, seq: event.seq, outcome: 'unknown' });
+-    if (run.attempts.length > MAX_ATTEMPTS_SHOWN) run.attempts.shift();
++    if (run.attempts.length > MAX_ATTEMPTS_SHOWN) run.attempts.splice(0, run.attempts.length - MAX_ATTEMPTS_SHOWN);
+     run.totals.total++; run.totals.unknown++;
++    this.#pending.delete(event.callId);
+     this.#pending.set(event.callId, ns);
++    while (this.#pending.size > MAX_PENDING) {
++      const oldest = this.#pending.keys().next().value as string;
++      this.#pending.delete(oldest); this.#counters.evictedPending++;
++    }
+     this.#settle(run);
+   }
+ 
+-  #result(event: Extract<LedgerEvent, { type: 'result' }>): void {
+-    const ns = this.#pending.get(event.callId);
++  #result(callId: string, outcome: Exclude<AttemptOutcome, 'unknown'>): void {
++    const ns = this.#pending.get(callId);
+     if (ns === undefined) return;
+-    this.#pending.delete(event.callId);
++    this.#pending.delete(callId);
+     const run = this.#runs.get(ns)!;
+-    run.totals.unknown--;
+-    if (event.outcome === 'succeeded') run.totals.succeeded++;
+-    else if (event.outcome === 'tool_error') run.totals.toolError++;
+-    else run.totals.guardDenied++;
+-    const attempt = run.attempts.find(item => item.callId === event.callId && item.outcome === 'unknown');
+-    if (attempt !== undefined) run.attempts[run.attempts.indexOf(attempt)] = { ...attempt, outcome: event.outcome };
++    run.totals.unknown--; run.totals[outcomeKey[outcome]]++;
++    const index = run.attempts.findLastIndex(attempt => attempt.callId === callId && attempt.outcome === 'unknown');
++    if (index >= 0) run.attempts[index] = { ...run.attempts[index]!, outcome };
+     this.#settle(run);
+   }
+ 
+@@ -104,29 +138,40 @@ export class DispatchLedger {
+     const next = transition(event.status);
+     if (next.state === 'released') {
+       run.releasedHistory.push({ state: run.state, ...(run.release === undefined ? {} : { release: run.release }), seq: event.seq, at: event.at });
+-      if (run.releasedHistory.length > MAX_RELEASED_HISTORY) run.releasedHistory.shift();
++      if (run.releasedHistory.length > MAX_RELEASED_HISTORY) run.releasedHistory.splice(0, run.releasedHistory.length - MAX_RELEASED_HISTORY);
+     }
+     run.report = { status: event.status, seq: event.seq, at: event.at };
+-    run.state = next.state;
+-    run.release = next.release;
++    this.#setState(run, next.state, next.release);
+   }
+ 
+   snapshot(): LedgerSnapshot {
+     const runs: Record<string, LedgerRun> = {};
+     for (const [ns, run] of this.#runs) {
+-      const { release, report, ...rest } = run;
+-      runs[ns] = { ...rest, ...(release === undefined ? {} : { release }), ...(report === undefined ? {} : { report }) };
++      runs[ns] = Object.freeze({
++        ns, brief: run.brief, run: run.run, idem: run.idem, body: run.body, seq: run.seq, state: run.state,
++        ...(run.release === undefined ? {} : { release: run.release }),
++        createdByCallId: run.createdByCallId,
++        attempts: Object.freeze(run.attempts.map(attempt => Object.freeze({ ...attempt }))),
++        totals: Object.freeze({ ...run.totals }),
++        ...(run.report === undefined ? {} : { report: Object.freeze({ ...run.report }) }),
++        releasedHistory: Object.freeze(run.releasedHistory.map(entry => Object.freeze({ ...entry }))),
++      });
++    }
++    const briefs: Record<string, BriefState> = {};
++    for (const [name, brief] of this.#briefs) {
++      briefs[name] = Object.freeze({ brief: name, state: brief.occupied > 0 ? 'occupied' : brief.closed > 0 ? 'closed' : 'free', latestRun: brief.latestRun, runs: brief.runs });
+     }
+-    return {
++    return Object.freeze({
+       lastSeq: this.#lastSeq,
+-      runs,
+-      briefs: Object.fromEntries(this.#briefs),
+-      pending: Object.fromEntries(this.#pending),
+-      counters: { ...this.#counters },
+-    };
++      runs: Object.freeze(runs),
++      briefs: Object.freeze(briefs),
++      pending: Object.freeze(Object.fromEntries(this.#pending)),
++      counters: Object.freeze({ ...this.#counters }),
++    });
+   }
+ }
+ 
++/** 全量折叠一份有序事件日志。 */
+ export function foldLedger(events: readonly LedgerEvent[]): LedgerSnapshot {
+   return new DispatchLedger(events).snapshot();
+ }
+diff --git a/starter/src/guard.ts b/starter/src/guard.ts
+index e587555..9d46434 100644
+--- a/starter/src/guard.ts
++++ b/starter/src/guard.ts
+@@ -11,6 +11,15 @@ export interface GuardOptions {
+   readonly now?: () => number;
+ }
+ 
++const positive = (value: number, name: string): number => {
++  if (!Number.isSafeInteger(value) || value < 1) throw new RangeError(name + ' must be a positive safe integer');
++  return value;
++};
++
++/**
++ * 派发守卫：判定只依赖账本快照与本实例的预约表。
++ * 宿主在守卫执行前已把本次调用写进日志，因此容量与重复判定都要先排除本次调用自己建出的运行。
++ */
+ export class DispatchGuard {
+   readonly #maxRuns: number;
+   readonly #maxBriefs: number;
+@@ -20,35 +29,47 @@ export class DispatchGuard {
+   readonly #reservations = new Map<string, { callId: string; at: number }>();
+ 
+   constructor(options: GuardOptions = {}) {
+-    this.#maxRuns = options.maxRuns ?? 256;
+-    this.#maxBriefs = options.maxBriefs ?? 64;
+-    this.#ttl = options.reservationTtlMs ?? 60_000;
+-    this.#maxReservations = options.maxReservations ?? 1024;
++    this.#maxRuns = positive(options.maxRuns ?? 256, 'maxRuns');
++    this.#maxBriefs = positive(options.maxBriefs ?? 64, 'maxBriefs');
++    this.#ttl = positive(options.reservationTtlMs ?? 60_000, 'reservationTtlMs');
++    this.#maxReservations = positive(options.maxReservations ?? 1024, 'maxReservations');
+     this.#now = options.now ?? Date.now;
+   }
+ 
++  #prune(now: number): void {
++    for (const [key, entry] of this.#reservations) if (now - entry.at >= this.#ttl) this.#reservations.delete(key);
++  }
++
+   check(snapshot: LedgerSnapshot, request: GuardRequest): GuardDecision {
++    for (const value of [request.issuer, request.callId, request.brief, request.run, request.idem]) {
++      if (typeof value !== 'string' || value === '') throw new TypeError('guard request fields must be non-empty strings');
++    }
+     const now = this.#now();
++    this.#prune(now);
+     const ns = namespaceKey(request.brief, request.run, request.idem);
+-    const reserved = this.#reservations.get(ns);
+-    if (reserved !== undefined && now - reserved.at < this.#ttl) return { allow: false, code: 'RESERVED' };
++    const key = JSON.stringify([request.issuer, ns]);
++    const reserved = this.#reservations.get(key);
++    if (reserved !== undefined && reserved.callId !== request.callId) return { allow: false, code: 'RESERVED' };
++    const own = (run: { ns: string; createdByCallId: string }): boolean => run.ns === ns && run.createdByCallId === request.callId;
+     const existing = snapshot.runs[ns];
+     if (existing !== undefined && existing.state !== 'denied' && existing.createdByCallId !== request.callId) {
+       return { allow: false, code: 'MANDATE_DUPLICATE' };
+     }
+-    const runs = Object.values(snapshot.runs);
+-    if (runs.some(run => run.brief === request.brief && run.ns !== ns && (run.state === 'booked' || run.state === 'blocked'))) {
++    const others = Object.values(snapshot.runs).filter(run => !own(run));
++    if (others.some(run => run.brief === request.brief && run.ns !== ns && (run.state === 'booked' || run.state === 'blocked'))) {
+       return { allow: false, code: 'BRIEF_BUSY' };
+     }
+-    const briefs = new Set(runs.map(run => run.brief));
+-    if (runs.length >= this.#maxRuns || (!briefs.has(request.brief) && briefs.size >= this.#maxBriefs)) return { allow: false, code: 'LEDGER_FULL' };
+-    this.#reservations.set(ns, { callId: request.callId, at: now });
+-    if (this.#reservations.size > this.#maxReservations) this.#reservations.delete(this.#reservations.keys().next().value as string);
++    const briefs = new Set(others.map(run => run.brief));
++    if (others.length >= this.#maxRuns || (!briefs.has(request.brief) && briefs.size >= this.#maxBriefs)) return { allow: false, code: 'LEDGER_FULL' };
++    this.#reservations.delete(key);
++    this.#reservations.set(key, { callId: request.callId, at: now });
++    while (this.#reservations.size > this.#maxReservations) this.#reservations.delete(this.#reservations.keys().next().value as string);
+     return { allow: true };
+   }
+ 
++  /** 当前保留的预约数（过期条目先清除）。 */
+   reservations(): number {
+-    const now = this.#now();
+-    return [...this.#reservations.values()].filter(entry => now - entry.at < this.#ttl).length;
++    this.#prune(this.#now());
++    return this.#reservations.size;
+   }
+ }

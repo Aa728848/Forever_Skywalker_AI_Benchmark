@@ -1,0 +1,50 @@
+[
+  {
+    "id": "size-mtime-only-cache-hit",
+    "description": "缓存命中只比较大小与修改时间，同一时间粒度内的改写被当成未变。",
+    "patch": "graders/PERF-05/mutants/size-mtime-only-cache-hit.patch",
+    "expectedFailures": [
+      "hidden/racily-clean-entries-are-verified"
+    ]
+  },
+  {
+    "id": "pending-cleared-after-build",
+    "description": "构建完成后清空待处理队列，以为构建已经读到最新内容。",
+    "patch": "graders/PERF-05/mutants/pending-cleared-after-build.patch",
+    "expectedFailures": [
+      "hidden/notifications-during-build-are-not-lost"
+    ]
+  },
+  {
+    "id": "failed-flight-cached",
+    "description": "构建失败后仍缓存被拒绝的单飞 Promise，之后的调用永远失败。",
+    "patch": "graders/PERF-05/mutants/failed-flight-cached.patch",
+    "expectedFailures": [
+      "hidden/build-failure-propagates-and-retries"
+    ]
+  },
+  {
+    "id": "publish-each-file",
+    "description": "刷新时每处理完一个文件就发布一次，查询会看到半批结果。",
+    "patch": "graders/PERF-05/mutants/publish-each-file.patch",
+    "expectedFailures": [
+      "hidden/query-sees-only-published-index"
+    ]
+  },
+  {
+    "id": "reparse-notified-files",
+    "description": "刷新时不比较内容哈希，收到通知的文件一律重新解析。",
+    "patch": "graders/PERF-05/mutants/reparse-notified-files.patch",
+    "expectedFailures": [
+      "hidden/coalesced-notifications-parse-each-path-once"
+    ]
+  },
+  {
+    "id": "failed-batch-dropped",
+    "description": "刷新失败时丢弃这批通知，失败的变更永远不会再处理。",
+    "patch": "graders/PERF-05/mutants/failed-batch-dropped.patch",
+    "expectedFailures": [
+      "hidden/flush-serializes-and-keeps-late-notifications"
+    ]
+  }
+]

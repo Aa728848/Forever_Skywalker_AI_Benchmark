@@ -1,0 +1,14 @@
+diff --git a/starter/src/ledger.ts b/starter/src/ledger.ts
+index cbcfb70..c421054 100644
+--- a/starter/src/ledger.ts
++++ b/starter/src/ledger.ts
+@@ -32,8 +32,8 @@ function validate(event: LedgerEvent): void {
+ 
+ function aggregate(totals: Totals): RunState {
+   if (totals.succeeded > 0) return 'booked';
+-  if (totals.unknown > 0) return 'booked';
+   if (totals.toolError > 0) return 'released';
++  if (totals.unknown > 0) return 'booked';
+   if (totals.total > 0 && totals.guardDenied === totals.total) return 'denied';
+   return 'booked';
+ }

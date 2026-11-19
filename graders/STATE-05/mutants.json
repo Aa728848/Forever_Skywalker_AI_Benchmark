@@ -1,0 +1,50 @@
+[
+  {
+    "id": "resume-from-stable-sequence",
+    "description": "重启后按状态文件里的稳定序号续接，状态落后于事件时序号被复用。",
+    "patch": "graders/STATE-05/mutants/resume-from-stable-sequence.patch",
+    "expectedFailures": [
+      "hidden/sequences-never-reused-after-restart"
+    ]
+  },
+  {
+    "id": "torn-line-not-truncated",
+    "description": "恢复时忽略残缺末行但不修复文件，之后的追加与残缺内容拼在同一行。",
+    "patch": "graders/STATE-05/mutants/torn-line-not-truncated.patch",
+    "expectedFailures": [
+      "hidden/torn-trailing-line-is-repaired"
+    ]
+  },
+  {
+    "id": "state-before-events",
+    "description": "批次先写状态文件再追加事件，崩溃窗口里稳定序号超前于磁盘上的事件。",
+    "patch": "graders/STATE-05/mutants/state-before-events.patch",
+    "expectedFailures": [
+      "hidden/state-never-ahead-of-events"
+    ]
+  },
+  {
+    "id": "read-evicted-without-waiting",
+    "description": "被淘汰的运行直接读磁盘，不等待仍在写入队列中的批次。",
+    "patch": "graders/STATE-05/mutants/read-evicted-without-waiting.patch",
+    "expectedFailures": [
+      "hidden/evicted-run-reads-back-complete-history"
+    ]
+  },
+  {
+    "id": "write-each-event",
+    "description": "防抖追加也立即写盘，突发增量变成逐条写入。",
+    "patch": "graders/STATE-05/mutants/write-each-event.patch",
+    "expectedFailures": [
+      "hidden/debounced-burst-is-one-write"
+    ]
+  },
+  {
+    "id": "never-evict",
+    "description": "运行结束时不淘汰旧终态运行的事件，内存随运行数无界增长。",
+    "patch": "graders/STATE-05/mutants/never-evict.patch",
+    "expectedFailures": [
+      "hidden/memory-keeps-bounded-terminal-runs"
+    ]
+  }
+]

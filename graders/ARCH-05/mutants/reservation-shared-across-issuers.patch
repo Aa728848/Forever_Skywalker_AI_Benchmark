@@ -1,0 +1,13 @@
+diff --git a/starter/src/guard.ts b/starter/src/guard.ts
+index 9d46434..3dbad98 100644
+--- a/starter/src/guard.ts
++++ b/starter/src/guard.ts
+@@ -47,7 +47,7 @@ export class DispatchGuard {
+     const now = this.#now();
+     this.#prune(now);
+     const ns = namespaceKey(request.brief, request.run, request.idem);
+-    const key = JSON.stringify([request.issuer, ns]);
++    const key = ns;
+     const reserved = this.#reservations.get(key);
+     if (reserved !== undefined && reserved.callId !== request.callId) return { allow: false, code: 'RESERVED' };
+     const own = (run: { ns: string; createdByCallId: string }): boolean => run.ns === ns && run.createdByCallId === request.callId;

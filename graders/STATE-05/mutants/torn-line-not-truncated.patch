@@ -1,0 +1,15 @@
+diff --git a/starter/src/run-ledger.ts b/starter/src/run-ledger.ts
+index 4617452..1986b70 100644
+--- a/starter/src/run-ledger.ts
++++ b/starter/src/run-ledger.ts
+@@ -26,10 +26,6 @@ function recover(directory: string, runId: string): Run {
+   if (existsSync(eventsPath)) {
+     const bytes = readFileSync(eventsPath);
+     const end = bytes.lastIndexOf(0x0a) + 1;
+-    if (end < bytes.length) {
+-      const handle = openSync(eventsPath, 'r+');
+-      try { ftruncateSync(handle, end); } finally { closeSync(handle); }
+-    }
+     for (const line of bytes.subarray(0, end).toString('utf8').split('\n')) if (line !== '') events.push(JSON.parse(line) as RunEvent);
+   }
+   let stable = 0;

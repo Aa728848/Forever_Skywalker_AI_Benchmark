@@ -14,7 +14,7 @@ test('筛选题目；提交与记录页签同页提供提交入口，评分预�
   await expect(page.locator('.detail h2')).toContainText('并发冷启动、持久化和版本隔离');
   await page.getByLabel('难度', { exact: true }).selectOption('all');
   await page.getByRole('textbox', { name: '搜索题目' }).fill('');
-  await expect(page.locator('.task-row')).toHaveCount(16);
+  await expect(page.locator('.task-row')).toHaveCount(19);
   await page.screenshot({ path: testInfo.outputPath('catalog-desktop.png'), fullPage: true });
 
   // 评分预览展示的是 examples/assessment.json 的固定样例分，不是任何真实作答的结论，已删除。

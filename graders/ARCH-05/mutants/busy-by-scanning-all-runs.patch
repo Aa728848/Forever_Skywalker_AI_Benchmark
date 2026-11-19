@@ -1,0 +1,13 @@
+diff --git a/starter/src/ledger.ts b/starter/src/ledger.ts
+index cbcfb70..1a620f1 100644
+--- a/starter/src/ledger.ts
++++ b/starter/src/ledger.ts
+@@ -99,7 +99,7 @@ export class DispatchLedger {
+     let run = this.#runs.get(ns);
+     if (run === undefined) {
+       const brief = this.#brief(event.brief);
+-      if (brief.occupied > 0) this.#counters.briefBusy++;
++      if ([...this.#runs.values()].some(other => other.brief === event.brief && occupiedState(other.state))) this.#counters.briefBusy++;
+       run = { ns, brief: event.brief, run: event.run, idem: event.idem, body: event.body, seq: event.seq, state: 'booked', release: undefined,
+         createdByCallId: event.callId, attempts: [], totals: { total: 0, succeeded: 0, unknown: 0, toolError: 0, guardDenied: 0 },
+         report: undefined, releasedHistory: [] };

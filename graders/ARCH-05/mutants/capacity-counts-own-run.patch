@@ -1,0 +1,14 @@
+diff --git a/starter/src/guard.ts b/starter/src/guard.ts
+index 9d46434..a467cd8 100644
+--- a/starter/src/guard.ts
++++ b/starter/src/guard.ts
+@@ -55,7 +55,8 @@ export class DispatchGuard {
+     if (existing !== undefined && existing.state !== 'denied' && existing.createdByCallId !== request.callId) {
+       return { allow: false, code: 'MANDATE_DUPLICATE' };
+     }
+-    const others = Object.values(snapshot.runs).filter(run => !own(run));
++    const others = Object.values(snapshot.runs);
++    void own;
+     if (others.some(run => run.brief === request.brief && run.ns !== ns && (run.state === 'booked' || run.state === 'blocked'))) {
+       return { allow: false, code: 'BRIEF_BUSY' };
+     }

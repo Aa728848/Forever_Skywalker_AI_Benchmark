@@ -1,0 +1,12 @@
+diff --git a/starter/src/run-ledger.ts b/starter/src/run-ledger.ts
+index 4617452..f85720c 100644
+--- a/starter/src/run-ledger.ts
++++ b/starter/src/run-ledger.ts
+@@ -144,7 +144,6 @@ export class RunLedger {
+   async events(runId: string): Promise<readonly RunEvent[]> {
+     const run = this.#run(runId);
+     if (run.events !== null) return Object.freeze([...run.events]);
+-    await this.#flushRun(run);
+     const text = existsSync(join(run.directory, EVENTS_FILE)) ? readFileSync(join(run.directory, EVENTS_FILE), 'utf8') : '';
+     return Object.freeze(text.split('\n').filter(line => line !== '').map(line => Object.freeze(JSON.parse(line) as RunEvent)));
+   }

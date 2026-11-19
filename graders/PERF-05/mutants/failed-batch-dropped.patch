@@ -1,0 +1,12 @@
+diff --git a/starter/src/workspace-index.ts b/starter/src/workspace-index.ts
+index 9644a11..377e703 100644
+--- a/starter/src/workspace-index.ts
++++ b/starter/src/workspace-index.ts
+@@ -107,7 +107,6 @@ export class WorkspaceIndex {
+       }
+       await this.#publish(files);
+     } catch (error) {
+-      for (const path of batch) this.#pending.add(path);
+       throw error;
+     }
+   }

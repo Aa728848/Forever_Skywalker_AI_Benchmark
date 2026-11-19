@@ -1,0 +1,13 @@
+diff --git a/starter/src/run-ledger.ts b/starter/src/run-ledger.ts
+index 4617452..8a4bee6 100644
+--- a/starter/src/run-ledger.ts
++++ b/starter/src/run-ledger.ts
+@@ -36,7 +36,7 @@ function recover(directory: string, runId: string): Run {
+   try { stable = (JSON.parse(readFileSync(join(directory, STATE_FILE), 'utf8')) as RunState).stableSequence; } catch { /* 缺失或损坏的状态文件由事件重建 */ }
+   const last = events.reduce((max, event) => Math.max(max, event.sequence), 0);
+   const status = [...events].reverse().find(event => event.status !== undefined)?.status ?? 'running';
+-  return { runId, directory, status, next: Math.max(last, stable) + 1, stable: last, events: terminal(status) ? null : events, pending: [], queue: Promise.resolve() };
++  return { runId, directory, status, next: stable + 1, stable: last, events: terminal(status) ? null : events, pending: [], queue: Promise.resolve() };
+ }
+ 
+ /**

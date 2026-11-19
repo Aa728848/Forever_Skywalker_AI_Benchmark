@@ -1,0 +1,12 @@
+diff --git a/starter/src/run-ledger.ts b/starter/src/run-ledger.ts
+index 4617452..bacd402 100644
+--- a/starter/src/run-ledger.ts
++++ b/starter/src/run-ledger.ts
+@@ -92,7 +92,6 @@ export class RunLedger {
+     if (options.status !== undefined) {
+       run.status = options.status;
+       this.#terminalOrder.push(runId);
+-      this.#evict();
+     }
+     if (options.debounced === true && options.status === undefined) return event.sequence;
+     await this.#flushRun(run);

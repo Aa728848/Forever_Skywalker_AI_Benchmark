@@ -1,0 +1,202 @@
+diff --git a/starter/src/run-ledger.ts b/starter/src/run-ledger.ts
+index 02f3078..4617452 100644
+--- a/starter/src/run-ledger.ts
++++ b/starter/src/run-ledger.ts
+@@ -1,5 +1,5 @@
+-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+-import { appendFile, writeFile } from 'node:fs/promises';
++import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, ftruncateSync } from 'node:fs';
++import { open, rename } from 'node:fs/promises';
+ import { join } from 'node:path';
+ import {
+   EVENTS_FILE, STATE_FILE, runDirectoryName,
+@@ -7,15 +7,42 @@ import {
+ } from './types.ts';
+ 
+ interface Run {
+-  runId: string;
+-  directory: string;
++  readonly runId: string;
++  readonly directory: string;
+   status: RunStatus;
+   next: number;
+   stable: number;
+   events: RunEvent[] | null;
++  pending: RunEvent[];
+   queue: Promise<void>;
+ }
+ 
++const terminal = (status: RunStatus): boolean => status !== 'running';
++
++/** 恢复一个运行目录：修复末尾不完整的行，序号从磁盘上已有的最大序号之后继续。 */
++function recover(directory: string, runId: string): Run {
++  const eventsPath = join(directory, EVENTS_FILE);
++  const events: RunEvent[] = [];
++  if (existsSync(eventsPath)) {
++    const bytes = readFileSync(eventsPath);
++    const end = bytes.lastIndexOf(0x0a) + 1;
++    if (end < bytes.length) {
++      const handle = openSync(eventsPath, 'r+');
++      try { ftruncateSync(handle, end); } finally { closeSync(handle); }
++    }
++    for (const line of bytes.subarray(0, end).toString('utf8').split('\n')) if (line !== '') events.push(JSON.parse(line) as RunEvent);
++  }
++  let stable = 0;
++  try { stable = (JSON.parse(readFileSync(join(directory, STATE_FILE), 'utf8')) as RunState).stableSequence; } catch { /* 缺失或损坏的状态文件由事件重建 */ }
++  const last = events.reduce((max, event) => Math.max(max, event.sequence), 0);
++  const status = [...events].reverse().find(event => event.status !== undefined)?.status ?? 'running';
++  return { runId, directory, status, next: Math.max(last, stable) + 1, stable: last, events: terminal(status) ? null : events, pending: [], queue: Promise.resolve() };
++}
++
++/**
++ * 运行账本：每个运行一份追加式事件文件加一份原子替换的状态文件。
++ * 批次先落事件再落状态，所以状态里的稳定序号永远不超过磁盘上的事件。
++ */
+ export class RunLedger {
+   readonly #root: string;
+   readonly #retain: number;
+@@ -25,89 +52,112 @@ export class RunLedger {
+   #writes = 0;
+ 
+   constructor(root: string, options: LedgerOptions = {}) {
++    const retain = options.retainTerminal ?? 20;
++    if (!Number.isSafeInteger(retain) || retain < 0) throw new RangeError('retainTerminal must be a non-negative safe integer');
+     this.#root = root;
+-    this.#retain = options.retainTerminal ?? 20;
++    this.#retain = retain;
+     this.#checkpoint = options.onCheckpoint;
+     mkdirSync(root, { recursive: true });
+     for (const name of readdirSync(root)) {
+       const directory = join(root, name);
+       if (!statSync(directory).isDirectory()) continue;
+-      const runId = decodeURIComponent(name);
+-      const eventsPath = join(directory, EVENTS_FILE);
+-      const events = existsSync(eventsPath)
+-        ? readFileSync(eventsPath, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as RunEvent)
+-        : [];
+-      let state: RunState = { runId, status: 'running', stableSequence: 0 };
+-      if (existsSync(join(directory, STATE_FILE))) state = JSON.parse(readFileSync(join(directory, STATE_FILE), 'utf8')) as RunState;
+-      const status = events.findLast(event => event.status !== undefined)?.status ?? 'running';
+-      this.#runs.set(runId, { runId, directory, status, next: state.stableSequence + 1, stable: state.stableSequence, events: status === 'running' ? events : null, queue: Promise.resolve() });
+-      if (status !== 'running') this.#terminalOrder.push(runId);
++      const run = recover(directory, decodeURIComponent(name));
++      this.#runs.set(run.runId, run);
++      if (terminal(run.status)) this.#terminalOrder.push(run.runId);
+     }
+   }
+ 
+   #run(runId: string): Run {
+     const run = this.#runs.get(runId);
+-    if (!run) throw new Error('unknown run: ' + runId);
++    if (run === undefined) throw new Error('unknown run: ' + runId);
+     return run;
+   }
+ 
+   createRun(runId: string): void {
++    if (typeof runId !== 'string' || runId === '') throw new TypeError('runId must be a non-empty string');
+     if (this.#runs.has(runId)) throw new Error('run already exists: ' + runId);
+     const directory = join(this.#root, runDirectoryName(runId));
+     mkdirSync(directory, { recursive: true });
+-    this.#runs.set(runId, { runId, directory, status: 'running', next: 1, stable: 0, events: [], queue: Promise.resolve() });
++    this.#runs.set(runId, { runId, directory, status: 'running', next: 1, stable: 0, events: [], pending: [], queue: Promise.resolve() });
+   }
+ 
+   async append(runId: string, type: string, payload: unknown, options: AppendOptions = {}): Promise<number> {
+     const run = this.#run(runId);
+-    if (run.status !== 'running') throw new Error('run is terminal: ' + runId);
+-    const event: RunEvent = { runId, sequence: run.next++, type, payload, ...(options.status ? { status: options.status } : {}) };
++    if (terminal(run.status)) throw new Error('run is terminal: ' + runId);
++    if (typeof type !== 'string' || type === '') throw new TypeError('type must be a non-empty string');
++    if (options.status !== undefined && !['done', 'failed', 'cancelled'].includes(options.status)) throw new TypeError('invalid terminal status');
++    const event: RunEvent = Object.freeze({ runId, sequence: run.next++, type, payload: structuredClone(payload), ...(options.status === undefined ? {} : { status: options.status }) });
+     run.events?.push(event);
+-    if (options.status) {
++    run.pending.push(event);
++    if (options.status !== undefined) {
+       run.status = options.status;
+       this.#terminalOrder.push(runId);
+       this.#evict();
+     }
+-    const write = run.queue.then(() => this.#write(run, [event]));
+-    run.queue = write;
+-    if (!options.debounced || options.status) await write;
++    if (options.debounced === true && options.status === undefined) return event.sequence;
++    await this.#flushRun(run);
+     return event.sequence;
+   }
+ 
+   #evict(): void {
+     const resident = this.#terminalOrder.filter(id => this.#runs.get(id)!.events !== null);
+-    while (resident.length > this.#retain) this.#runs.get(resident.shift()!)!.events = null;
++    for (const id of resident.slice(0, Math.max(0, resident.length - this.#retain))) this.#runs.get(id)!.events = null;
+   }
+ 
+-  async #write(run: Run, batch: RunEvent[]): Promise<void> {
+-    const stableSequence = batch[batch.length - 1]!.sequence;
+-    await writeFile(join(run.directory, STATE_FILE), JSON.stringify({ runId: run.runId, status: run.status, stableSequence }));
+-    this.#checkpoint?.('state-written', run.runId);
+-    await appendFile(join(run.directory, EVENTS_FILE), batch.map(event => JSON.stringify(event) + '\n').join(''));
++  #flushRun(run: Run): Promise<void> {
++    if (run.pending.length > 0) {
++      const batch = run.pending;
++      run.pending = [];
++      const status = run.status;
++      run.queue = run.queue.catch(() => undefined).then(() => this.#write(run, batch, status));
++    }
++    return run.queue;
++  }
++
++  async #write(run: Run, batch: readonly RunEvent[], status: RunStatus): Promise<void> {
++    const events = await open(join(run.directory, EVENTS_FILE), 'a');
++    try {
++      await events.appendFile(batch.map(event => JSON.stringify(event) + '\n').join(''), 'utf8');
++      await events.sync();
++    } finally { await events.close(); }
+     this.#writes++;
+-    run.stable = stableSequence;
+     this.#checkpoint?.('events-written', run.runId);
++    const stableSequence = batch[batch.length - 1]!.sequence;
++    const target = join(run.directory, STATE_FILE);
++    const temporary = target + '.tmp';
++    const state = await open(temporary, 'w');
++    try {
++      const record: RunState = { runId: run.runId, status, stableSequence };
++      await state.writeFile(JSON.stringify(record), 'utf8');
++      await state.sync();
++    } finally { await state.close(); }
++    await rename(temporary, target);
++    run.stable = stableSequence;
++    this.#checkpoint?.('state-written', run.runId);
+   }
+ 
+   async flush(runId?: string): Promise<void> {
+     const runs = runId === undefined ? [...this.#runs.values()] : [this.#run(runId)];
+-    await Promise.all(runs.map(run => run.queue));
++    await Promise.all(runs.map(run => this.#flushRun(run)));
+   }
+ 
+   async events(runId: string): Promise<readonly RunEvent[]> {
+     const run = this.#run(runId);
+-    if (run.events) return [...run.events];
+-    const path = join(run.directory, EVENTS_FILE);
+-    return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as RunEvent) : [];
++    if (run.events !== null) return Object.freeze([...run.events]);
++    await this.#flushRun(run);
++    const text = existsSync(join(run.directory, EVENTS_FILE)) ? readFileSync(join(run.directory, EVENTS_FILE), 'utf8') : '';
++    return Object.freeze(text.split('\n').filter(line => line !== '').map(line => Object.freeze(JSON.parse(line) as RunEvent)));
+   }
+ 
+   state(runId: string): RunState {
+     const run = this.#run(runId);
+-    return { runId, status: run.status, stableSequence: run.stable };
++    return Object.freeze({ runId, status: run.status, stableSequence: run.stable });
+   }
+ 
+   stats(): LedgerStats {
+-    return { writes: this.#writes, memoryRuns: [...this.#runs.values()].filter(run => run.events !== null).length };
++    let memoryRuns = 0;
++    for (const run of this.#runs.values()) if (run.events !== null) memoryRuns++;
++    return Object.freeze({ writes: this.#writes, memoryRuns });
+   }
+ 
+   close(): Promise<void> { return this.flush(); }
