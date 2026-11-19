@@ -1,0 +1,22 @@
+diff --git a/starter/src/durable-coordinator.ts b/starter/src/durable-coordinator.ts
+index e1b645e..426499d 100644
+--- a/starter/src/durable-coordinator.ts
++++ b/starter/src/durable-coordinator.ts
+@@ -12,7 +12,7 @@ export class DurableCoordinator {
+     this.#directory = directory; this.#checkpoint = checkpoint; mkdirSync(directory, { recursive: true });
+     this.recover();
+   }
+-  #entries(): Entry[] { const file = join(this.#directory, 'journal.json'); return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Entry[] : []; }
++  #entries(): Entry[] { const file = join(this.#directory, 'journal.tsv'); return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => { const at = line.indexOf('\t'); return { key: line.slice(0, at), value: line.slice(at + 1) }; }) : []; }
+   #view(entries: readonly Entry[]): View { return { revision: entries.length, values: entries.map(entry => entry.value) }; }
+   #write(name: string, value: unknown): void { const file = join(this.#directory, name); writeFileSync(file + '.tmp', JSON.stringify(value), { flush: true }); renameSync(file + '.tmp', file); }
+   #projection(name: string): View { const file = join(this.#directory, name); return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as View : { revision: 0, values: [] }; }
+@@ -22,7 +22,7 @@ export class DurableCoordinator {
+   async commit(key: string, value: string): Promise<View> {
+     const entries = this.#entries(); const existing = entries.find(entry => entry.key === key);
+     if (existing !== undefined) { if (existing.value !== value) throw new DurableConflictError(); return this.recover().service; }
+-    this.#checkpoint('before-commit'); entries.push({ key, value }); this.#write('journal.json', entries); this.#checkpoint('after-commit');
++    this.#checkpoint('before-commit'); entries.push({ key, value }); const journal = join(this.#directory, 'journal.tsv'); writeFileSync(journal + '.tmp', entries.map(entry => entry.key + '\t' + entry.value + '\n').join(''), { flush: true }); renameSync(journal + '.tmp', journal); this.#checkpoint('after-commit');
+     const view = this.#view(entries); this.#write('cache.json', view); this.#checkpoint('after-cache'); this.#write('ui.json', view); this.#checkpoint('after-ui'); return view;
+   }
+ }

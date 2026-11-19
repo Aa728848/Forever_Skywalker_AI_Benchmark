@@ -6,7 +6,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import {
-  executionManifestValidator, frozenAttemptValidator, runEventValidator, runIndexValidator, submissionEnvelopeValidator,
+  executionManifestValidator, frozenAttemptValidator, rubricVersion, runEventValidator, runIndexValidator, submissionEnvelopeValidator,
   type ExecutionManifest, type FrozenAttempt, type RunEvent, type RunIndex, type SubmissionEnvelope, type TaskManifest,
 } from '@fsa/contracts';
 import { exportWorkspace, readManifest, repositoryRoot } from '@fsa/tasks';
@@ -371,7 +371,7 @@ export function createRunStore(root: string = defaultRunRoot, options: { exclude
     schemaVersion: '0.1.0',
     runId: envelope.runId,
     attemptId: envelope.attemptId,
-    ruleVersion: '0.1.0',
+    ruleVersion: rubricVersion,
     task,
     environment: { profile, runtimeRange: task.runtimeRange, image, imageDigest, network: false, workingDirectory },
     candidate: {

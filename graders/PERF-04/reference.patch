@@ -36,14 +36,14 @@ index 1bc977e..6b65aa0 100644
  }
  export async function replayProjection(projection:SessionProjection,source:AsyncIterable<readonly ProjectionEvent[]>,persist:(value:ProjectionCheckpoint)=>Promise<void>):Promise<ProjectionCheckpoint>{
 diff --git a/starter/src/replay.ts b/starter/src/replay.ts
-index 75a726c..3c4774a 100644
+index 9c761ef..3c4774a 100644
 --- a/starter/src/replay.ts
 +++ b/starter/src/replay.ts
 @@ -22,33 +22,29 @@ function payloadBytes(event: SessionEvent): number {
    return event.payload === undefined ? 0 : Buffer.byteLength(event.payload, 'utf8');
  }
  
--/** 长会话回放：按会话逐个重新扫描输入统计消息数。 */
+-/** 长会话回放统计。 */
 +/** 单次遍历统计长会话回放结果；会话消息数用 Map 累计，不做重复扫描。 */
  export function replaySession(events: readonly SessionEvent[]): SessionSummary {
 -  const sessions: string[] = [];

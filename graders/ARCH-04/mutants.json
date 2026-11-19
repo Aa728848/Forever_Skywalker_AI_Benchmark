@@ -22,5 +22,21 @@
     "expectedFailures": [
       "hidden/reentrant-dispose-joins-unpublished-setup"
     ]
+  },
+  {
+    "id": "release-untracked-before-cleanup",
+    "description": "释放旧插件时先从宿主跟踪集合移除再等待清理，dispose 不再等待在途清理。",
+    "patch": "graders/ARCH-04/mutants/release-untracked-before-cleanup.patch",
+    "expectedFailures": [
+      "hidden/dispose-waits-for-replaced-plugin-cleanup"
+    ]
+  },
+  {
+    "id": "release-before-activate",
+    "description": "先释放当前 active 再发布新插件，清理中的重入选择被随后的发布覆盖。",
+    "patch": "graders/ARCH-04/mutants/release-before-activate.patch",
+    "expectedFailures": [
+      "hidden/cleanup-may-start-a-new-replace-without-waiting"
+    ]
   }
 ]

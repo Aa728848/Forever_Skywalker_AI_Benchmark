@@ -1,6 +1,12 @@
 # 题目质量审查与提升
 
-## 最新全量审查
+## 2026-11-19 泄题清理、歧义修正与隐藏检查重平衡
+
+在库16题逐题复查了下发给作答方的内容（TASK.md、starter、public-tests 与集成题的来源清单）。主要问题是诊断与修法被直接下发：10题 starter 有“缺陷：”注释，多数题面的背景段直接描述了错误实现，版本更新段写入了加难时发现的陷阱与隐藏检查覆盖范围，INT-TRADING/INT-HARNESS 下发的 SOURCE.json 原文描述了注入缺陷。另有题面自相矛盾、版本号与难度标签不一致等歧义。
+
+处理后：题面只写故障现象、冻结接口与合并后的当前契约；starter 去掉提示性注释，参考修复树逐字节不变；集成题不再给缺陷清单、文件定位与提交号；每题评分资产 README 有“隐藏检查 → 题面条款”对照。STATE-04、LIFE-04、ARCH-04、API-04 删去与公开项重复的隐藏检查，新增9项经过探测的不变量检查与9个近似错误修复。可用验证同时改为按组比例计分（规则0.2.0）。决策与残余风险见 [泄题清理](notes/implemented/testing/2026-11-19-task-leak-cleanup.md)、[加难方法论](notes/implemented/testing/2026-10-18-difficulty-hardening.md) 与 [部分计分](notes/implemented/feature/2026-11-19-partial-functional-scoring.md)。这些改动是否提升了实际区分度，要靠下一轮真实作答测量。
+
+## 2026-09-14 全量审查（55题时期，历史记录）
 
 55题已逐题复核：32题改善工程场景或独立验证，4题澄清契约，19题保留；83个已有或新增近似错误修复均有有效检出记录。完整逐题结论、版本和理由见 [全量审查矩阵](reviews/2026-09-14-full-task-quality-audit.md)，机器可读证据见 [task-quality-audit.json](../catalog/task-quality-audit.json)。ARCH-04、STATE-03、PERF-04等下文曾列出的待强化任务，本轮已完成改进；实际模型难度校准仍待进行。
 

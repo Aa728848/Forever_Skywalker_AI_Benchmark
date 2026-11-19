@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0.1.0",
   "taskId": "ARCH-04",
-  "taskVersion": "0.3.0",
+  "taskVersion": "0.4.0",
   "title": "插件热切换、失败回滚与资源归属",
   "runtime": "typescript",
   "runtimeRange": "node >=24.14.1 <25",
@@ -43,21 +43,20 @@
     "alternative": "graders/ARCH-04/alternative",
     "defectDetectors": [
       "hidden/committed-plugin-survives-previous-cleanup-error",
-      "hidden/each-plugin-is-torn-down-at-most-once",
-      "hidden/failed-setup-rolls-back-new-and-keeps-old",
       "hidden/reentrant-dispose-joins-unpublished-setup",
       "hidden/reentrant-new-selection-is-visible-before-publication",
       "hidden/released-is-snapshot-and-rollback-then-retry-succeeds",
       "hidden/same-active-selection-cancels-pending-intent",
       "hidden/seeded-completion-order-has-one-owner",
       "hidden/success-order-is-setup-then-commit-then-teardown",
-      "hidden/switch-to-same-id-is-a-complete-noop",
       "public/async-activation-rollback-owns-partial-resources",
       "public/cleanup-lifo-continues-after-failure",
       "public/failed-switch-keeps-previous-plugin",
       "public/failed-switch-releases-new-plugin",
       "public/latest-intent-fences-out-of-order-setup",
-      "public/scope-closes-registration-after-setup"
+      "public/scope-closes-registration-after-setup",
+      "hidden/dispose-waits-for-replaced-plugin-cleanup",
+      "hidden/cleanup-may-start-a-new-replace-without-waiting"
     ]
   },
   "limits": {
@@ -188,36 +187,28 @@
       "summary": "success order is setup then commit then teardown"
     },
     {
-      "id": "hidden/failed-setup-rolls-back-new-and-keeps-old",
-      "kind": "hidden",
-      "group": "behavior",
-      "weight": 1,
-      "critical": false,
-      "summary": "failed setup rolls back new and keeps old"
-    },
-    {
-      "id": "hidden/each-plugin-is-torn-down-at-most-once",
-      "kind": "hidden",
-      "group": "behavior",
-      "weight": 1,
-      "critical": false,
-      "summary": "each plugin is torn down at most once"
-    },
-    {
-      "id": "hidden/switch-to-same-id-is-a-complete-noop",
-      "kind": "hidden",
-      "group": "behavior",
-      "weight": 1,
-      "critical": false,
-      "summary": "switch to same id is a complete noop"
-    },
-    {
       "id": "hidden/released-is-snapshot-and-rollback-then-retry-succeeds",
       "kind": "hidden",
       "group": "state",
       "weight": 1,
       "critical": false,
       "summary": "released is snapshot and rollback then retry succeeds"
+    },
+    {
+      "id": "hidden/dispose-waits-for-replaced-plugin-cleanup",
+      "kind": "hidden",
+      "group": "resources",
+      "weight": 2,
+      "critical": true,
+      "summary": "dispose 等待被替换插件仍在进行的异步清理，资源只清理一次。"
+    },
+    {
+      "id": "hidden/cleanup-may-start-a-new-replace-without-waiting",
+      "kind": "hidden",
+      "group": "state",
+      "weight": 2,
+      "critical": true,
+      "summary": "清理函数内发起的新选择成为最新意图，不被外层发布覆盖。"
     }
   ]
 }

@@ -188,15 +188,16 @@ export function scoreExecution(execution: ExecutionResult, manifest: TaskManifes
   const statusOf = (id: string) => execution.checks.find(check => check.id === id)?.status ?? 'not-run';
   const undone = execution.classification === 'infrastructure-error' || execution.classification === 'cancelled';
   /**
-   * 可用验证未通过时直接判 0，不给按比例的部分分。
-   *
-   * 「check 不通过」是明确的失败结论，不是「部分可用」：按通过项权重给部分分
-   * （实测 ARCH-04 因此拿到 79.58 总分）会让没通过的改动看起来接近通过，
-   * 也让这一半分数的含义变成「做了多少」而不是「有没有达到可用标准」。
-   * 质量分仍由裁判独立评——用户明确要求只把可用验证分归零。
+   * 规则 0.2.0：组内按通过项权重比例计分，但组内任一关键项失败（含被测失败时未取得结论的关键项）则整组记 0。
+   * 这样既保留区分度，又不会让带关键缺陷的作答看起来接近通过；合格判定仍要求关键项全过。
+   * 分类为 check-failed 却所有检查都显示通过，说明进程异常而非检查结论，可用验证仍记 0。
    * 未取得结论的两种情形（基础设施故障、取消）保持 null，那是「无法判断」，与「没通过」不同。
    */
   const checkFailed = execution.classification === 'check-failed';
+  const criticalMissed = (check: { critical: boolean; id: string }) => check.critical
+    && (statusOf(check.id) === 'failed' || (!undone && execution.classification !== 'passed' && statusOf(check.id) === 'not-run'));
+  const anomalousFailure = checkFailed && execution.checks.every(check => check.status === 'passed');
+  const ratios = new Map<string, number>();
   const groups = executionGroups.map(group => {
     const declared = manifest.checks.filter(check => check.group === group);
     const weightTotal = declared.reduce((sum, check) => sum + check.weight, 0);
@@ -206,10 +207,13 @@ export function scoreExecution(execution: ExecutionResult, manifest: TaskManifes
     const weightPassed = passed.reduce((sum, check) => sum + check.weight, 0);
     // 被测失败（含超时/OOM）按评分标准把未取得的项记 0；只有基础设施故障与取消才是“未取得结论”。
     const complete = !undone && weightTotal > 0 && (execution.classification !== 'passed' || notRun.length === 0);
+    const zeroed = anomalousFailure || declared.some(criticalMissed);
+    const ratio = zeroed || weightTotal === 0 ? 0 : weightPassed / weightTotal;
+    ratios.set(group, ratio);
     return {
       group,
       weight: functionalWeights[group],
-      score: complete ? (checkFailed ? 0 : round((weightPassed / weightTotal) * 100)) : null,
+      score: complete ? round(ratio * 100) : null,
       weightPassed,
       weightTotal,
       passed: passed.map(check => check.id),
@@ -218,9 +222,7 @@ export function scoreExecution(execution: ExecutionResult, manifest: TaskManifes
     };
   });
   const complete = groups.every(group => group.score !== null);
-  const functional = complete
-    ? (checkFailed ? 0 : groups.reduce((sum, group) => sum + (group.weightPassed / group.weightTotal) * group.weight, 0))
-    : null;
+  const functional = complete ? groups.reduce((sum, group) => sum + (ratios.get(group.group) ?? 0) * group.weight, 0) : null;
   const criticalPassed = manifest.checks.filter(check => check.critical).every(check => statusOf(check.id) === 'passed');
   const reasons: string[] = [];
   const releaseReady = evidence.release !== undefined && Object.values(evidence.release).every(value => value === true);
@@ -231,10 +233,12 @@ export function scoreExecution(execution: ExecutionResult, manifest: TaskManifes
   if (execution.classification === 'cancelled') reasons.push('执行被取消：未取得结论，总分保持待定。');
   if (execution.classification === 'timeout') reasons.push('候选未在时间预算内完成：未取得的检查项按被测失败记 0。');
   if (execution.classification === 'memory-exceeded') reasons.push('候选因内存耗尽终止：未取得的检查项按被测失败记 0。');
-  if (checkFailed) reasons.push('可用验证未通过：可用验证分按 0 计，不按通过项比例给部分分；代码质量分仍独立评审。');
+  if (checkFailed) reasons.push(anomalousFailure
+    ? '执行判为检查失败但所有检查均显示通过：可用验证分按 0 计。'
+    : '可用验证未通过：组内按通过项权重比例计分，含失败关键项的组整组记 0；代码质量分仍独立评审。');
   const notRunTotal = groups.reduce((sum, group) => sum + group.notRun.length, 0);
   if (!undone && notRunTotal > 0) reasons.push('仍有 ' + notRunTotal + ' 项检查未取得结论，' + (execution.classification === 'passed' ? '通过声明缺少完整证据，保持待定。' : '按被测失败记 0。'));
-  const criticalFailed = manifest.checks.some(check => check.critical && (statusOf(check.id) === 'failed' || (!undone && execution.classification !== 'passed' && statusOf(check.id) === 'not-run')));
+  const criticalFailed = manifest.checks.some(criticalMissed);
   const fatalExecution = ['timeout', 'memory-exceeded'].includes(execution.classification)
     || execution.phases.some(phase => phase.outputLimitExceeded)
     || (execution.classification === 'check-failed' && execution.checks.every(check => check.status === 'passed'));

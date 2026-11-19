@@ -1,7 +1,8 @@
 diff --git a/starter/src/async-plugins.ts b/starter/src/async-plugins.ts
+index 05ca891..c25753a 100644
 --- a/starter/src/async-plugins.ts
 +++ b/starter/src/async-plugins.ts
-@@ -8,18 +8,75 @@
+@@ -8,18 +8,75 @@ export class PluginSetupError extends Error {
    constructor(id:string,errors:readonly unknown[]){super('插件启动失败：'+id);this.name='PluginSetupError';this.id=id;this.errors=[...errors];}
  }
  
@@ -62,8 +63,7 @@ diff --git a/starter/src/async-plugins.ts b/starter/src/async-plugins.ts
 +    const result=this.#activate(scope,generation);
 +    scope.start(plugin);
 +    return result;
-   }
--  async dispose():Promise<void>{if(this.#closed)return;this.#closed=true;for(const cleanup of this.#cleanup)await cleanup();this.#cleanup=[];this.#active=null;}
++  }
 +  async #release(scope:Scope):Promise<void>{try{await scope.close();}finally{this.#scopes.delete(scope);}}
 +  async #activate(scope:Scope,generation:number):Promise<Activation> {
 +    try{await scope.done;}catch(error){
@@ -86,17 +86,16 @@ diff --git a/starter/src/async-plugins.ts b/starter/src/async-plugins.ts
 +      if(errors.length)closing.reject(new AggregateError(errors,'宿主清理失败'));else closing.resolve();
 +    });
 +    return closing.promise;
-+  }
+   }
+-  async dispose():Promise<void>{if(this.#closed)return;this.#closed=true;for(const cleanup of this.#cleanup)await cleanup();this.#cleanup=[];this.#active=null;}
  }
 diff --git a/starter/src/plugins.ts b/starter/src/plugins.ts
+index c81d49d..d8a665f 100644
 --- a/starter/src/plugins.ts
 +++ b/starter/src/plugins.ts
-@@ -34,13 +34,18 @@
- 
+@@ -35,10 +35,17 @@ export class PluginHost {
    switchTo(next: Plugin): Promise<void> {
      if (next.id === this.#active.id) return Promise.resolve();
--    // 缺陷：先释放旧插件再启动新插件；新插件失败时旧插件已经没了，
--    // 而且新插件已经占用的资源也没有被释放。
      const previous = this.#active;
 +    try {
 +      next.setup();

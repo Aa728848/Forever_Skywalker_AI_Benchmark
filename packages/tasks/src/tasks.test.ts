@@ -76,6 +76,28 @@ describe('候选工作区导出', () => {
   });
 });
 
+describe('下发给作答方的工作区不含泄题信息', () => {
+  // 作答方只能拿到导出工作区；缺陷定位注释、版本更新段、评分资产引用和来源提交清单都会把诊断提前交给它。
+  const sourceExtensions = /\.(ts|mts|mjs|js|fs|fsx|md|json)$/;
+  it('题面与源码不出现缺陷注释、版本段、评分资产引用或提交号清单', () => {
+    for (const task of tasks.filter(entry => entry.status !== 'designed')) {
+      const destination = mkdtempSync(join(tmpdir(), 'fsa-leak-guard-'));
+      try {
+        const files = exportWorkspace(task.id, destination).files;
+        expect(files.filter(file => /(^|[\\/])(SOURCE|PROVENANCE|source-provenance)\.json$/.test(file)), task.id).toEqual([]);
+        const statement = readFileSync(join(destination, 'TASK.md'), 'utf8');
+        expect(statement, task.id).not.toMatch(/^#+ .*\b0\.\d+\.\d+\b|（0\.\d+\.\d+）/m);
+        expect(statement, task.id).not.toMatch(/manifest\.json|隐藏检查|未公开检查|参考解|替代实现|fixture-ready|极度困难|\b[0-9a-f]{40}\b/);
+        for (const file of files.filter(name => sourceExtensions.test(name) && !/^public-tests[\\/]/.test(name))) {
+          expect(readFileSync(join(destination, file), 'utf8'), task.id + ' ' + file).not.toMatch(/缺陷：/);
+        }
+      } finally {
+        rmSync(destination, { recursive: true, force: true });
+      }
+    }
+  });
+});
+
 describe('TAP 解析', () => {
   it('同一个检查 ID 出现多次时不采信抢先打印的通过行', () => {
     const outcomes = parseTap('ok 1 - hidden/check\nnot ok 2 - hidden/check\n');

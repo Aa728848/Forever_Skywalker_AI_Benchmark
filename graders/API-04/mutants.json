@@ -22,5 +22,13 @@
     "expectedFailures": [
       "hidden/durable-crash-result"
     ]
+  },
+  {
+    "id": "split-check-then-insert",
+    "description": "去重查询在事务之外读取，随后才开写事务插入；并发的同键提交在两者之间穿插。",
+    "patch": "graders/API-04/mutants/split-check-then-insert.patch",
+    "expectedFailures": [
+      "hidden/durable-concurrent-same-key-submit"
+    ]
   }
 ]

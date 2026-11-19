@@ -34,8 +34,6 @@ export class PluginHost {
 
   switchTo(next: Plugin): Promise<void> {
     if (next.id === this.#active.id) return Promise.resolve();
-    // 缺陷：先释放旧插件再启动新插件；新插件失败时旧插件已经没了，
-    // 而且新插件已经占用的资源也没有被释放。
     const previous = this.#active;
     this.#released.push(previous.id);
     previous.teardown();

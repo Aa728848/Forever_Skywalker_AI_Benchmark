@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0.1.0",
   "taskId": "FE-04",
-  "taskVersion": "0.2.0",
+  "taskVersion": "0.3.0",
   "title": "多工作区实时视图一致性与资源预算",
   "runtime": "typescript",
   "runtimeRange": "node >=24.14.1 <25",

@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0.1.0",
   "taskId": "INT-TRADING",
-  "taskVersion": "0.1.0",
+  "taskVersion": "0.2.0",
   "title": "模拟行情与账本恢复一致性",
   "runtime": "typescript",
   "runtimeRange": "node >=24.14.1 <25",

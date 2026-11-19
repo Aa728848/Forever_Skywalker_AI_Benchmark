@@ -22,7 +22,7 @@ function payloadBytes(event: SessionEvent): number {
   return event.payload === undefined ? 0 : Buffer.byteLength(event.payload, 'utf8');
 }
 
-/** 长会话回放：按会话逐个重新扫描输入统计消息数。 */
+/** 长会话回放统计。 */
 export function replaySession(events: readonly SessionEvent[]): SessionSummary {
   const sessions: string[] = [];
   for (const event of events) {

@@ -24,3 +24,15 @@
 5. 任一阶段缺失检查 ID 都视为未取得结论。
 
 运行：`pnpm task:verify PERF-04`、`pnpm task:mutants PERF-04`。0.3.0 新增资产的来源机制见 `source-evidence.json`；公开/隐藏三向通过不代表真实模型难度已经校准。
+
+## 题面条款对照（0.4.0）
+
+每项隐藏检查都能从下发的 TASK.md 推出；题面不描述隐藏检查本身。
+
+| TASK.md 条款 | 隐藏检查 |
+| --- | --- |
+| replaySession 1–5、7 | unique-sessions-per-event、default-session-is-empty-string、does-not-mutate-input、timing-samples-are-bounded |
+| replaySession 6 | scaling-ratio-is-subquadratic |
+| 日志与生命周期 | projection-lifecycle-and-failed-batch-atomicity、projection-bounds-payload-count-and-session-state |
+| 准备与确认 | projection-isolation-until-persist-ack、projection-rejects-stale-and-forged-tickets |
+| 检查点与背压 | projection-checkpoint-log-identity-and-aliases、projection-backpressure-and-iterator-close、projection-seeded-partitions-match-independent-fold |

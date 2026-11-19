@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0.1.0",
   "taskId": "INT-VERIFIER",
-  "taskVersion": "0.1.0",
+  "taskVersion": "0.2.0",
   "title": "自动验收证据时效与重入控制",
   "runtime": "typescript",
   "runtimeRange": "node >=24.14.1 <25 (--experimental-transform-types)",
@@ -26,10 +26,6 @@
       {
         "from": "LICENSE",
         "to": "LICENSE"
-      },
-      {
-        "from": "source-provenance.json",
-        "to": "source-provenance.json"
       }
     ]
   },

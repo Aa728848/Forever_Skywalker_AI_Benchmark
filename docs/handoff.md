@@ -1,5 +1,25 @@
 # 开发交接与执行手册
 
+## 2026-11-19 题库泄题清理、歧义修正、隐藏检查重平衡与部分计分
+
+用户要求检查16道题有无非预期泄露与歧义，并提升区分度（历史实测多数模型能全过）。审查发现诊断与修法被直接下发：10题 starter 有“缺陷：”注释；题面背景段描述错误实现、版本更新段写入加难陷阱与隐藏检查范围；INT-TRADING/INT-HARNESS 随 starter 下发的 SOURCE.json 原文描述注入缺陷；另有题面矛盾、版本号与难度标签不一致。
+
+**改动**（均为用户在问答中选定的范围）：
+- 16题题面改为“故障现象 + 冻结接口 + 合并后的当前契约”，各升一个次版本；starter 删提示性注释，参考修复树逐字节不变，8题重新生成 reference.patch。集成题去掉缺陷清单、文件定位与提交号，来源清单不再下发。每题 `graders/<ID>/README.md` 有“隐藏检查 → 题面条款”对照。
+- STATE/LIFE/ARCH/API-04 删除与公开项重复的隐藏检查，新增9项隐藏检查与9个近似错误修复（参考与替代实现未改即通过）。
+- 可用验证改为规则 0.2.0：组内按通过权重比例计分，含失败关键项的组记 0；`rubricVersion` 统一由 `@fsa/contracts` 提供，schema 兼容历史 0.1.0。
+- 新增守卫测试（`packages/tasks/src/tasks.test.ts`）拦截下发工作区里的泄题信息；`scripts/trial.ts` 默认试点列表原先引用已下线的 FE-01 等题、`pnpm trial` 直接报错，已改为在库的8道 -04 题。
+- 决策见 [泄题清理](notes/implemented/testing/2026-11-19-task-leak-cleanup.md)、[部分计分](notes/implemented/feature/2026-11-19-partial-functional-scoring.md)、[加难方法论](notes/implemented/testing/2026-10-18-difficulty-hardening.md)。
+
+**验证**：16题三向全部通过；近似错误修复 56/56 有效检出；`pnpm container:trial --all --alternatives` 在固定 Linux 镜像上 16/16（参考与替代 50/50，缺陷全部拦住）；`pnpm trial` 8/8；`pnpm score:rehearse`、类型检查、目录一致性、生产构建通过；`pnpm test:e2e` 14/14；vitest 422/424，失败的2项属于 `apps/api/src/launches.test.ts` 既有时序不稳定簇（单独连跑3次失败集合为1→2→1项且各不相同）。
+
+**需要注意**：
+- 部分计分下，未修改的 starter 也有可用分：INT-TRADING 40、BND/LSP/PERF-04 各25、LIFE-04 22.14、API-04 与 INT-VERIFIER 各20、STATE-04 15、ARCH-04 7.5、INT-CWT/INT-HARNESS 各5，其余0。它们仍判不合格（关键项未过），但比较均分时要考虑这一基线。
+- 残余泄露只靠提示词约束：作答在宿主上运行，本机有来源仓库及其固定提交，本机 DSH 检出里有 INT-HARNESS 修复后的源码；GitHub 仓库由用户转为私有，`graders/` 中仍保留已下线39题的资产。
+- 新版本与历史成绩不可比较，新一轮实测需要新的 `--experiment-id`。区分度是否提升要靠实测确认。
+
+**未做**：未调用真实作答模型或裁判；未改执行器的作答隔离；未删除已下线题目的评分资产。
+
 ## 2026-11-16 DSH 0.2.2-rc.3 同步：无需代码适配，实测挂载与预检通过
 
 DSH 从 0.2.2-rc.1 升级到 0.2.2-rc.3。本轮**没有任何项目代码改动**——逐文件 diff 两个 release 标签之间的全部耦合路径并实测，全部兼容。

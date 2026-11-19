@@ -10,6 +10,8 @@ Status: implemented
 - **DSH 三档权限都只限制写入**：`@deepseek-ai/dsh-fs-sandbox` 按会话沙箱模式限制文件的写入与编辑，同时保留本地文件系统的读取行为。因此 `read-only`、`workspace-write`、`danger-full-access` 都不能阻止作答进程读取工作区之外的文件。
 - **作答阶段运行在宿主上**：候选工作区是实验临时根下的 `workspaces/<sessionId>`，`graders/<ID>/` 与之同机可达。bash 路径另有 DSH 的进程级隔离后端，但 Windows 上的 ACL 受限令牌档自身报告 `partial`，已知缺口包含「读取不受限」。
 - **评分阶段不同**：容器档案把隐藏检查只读挂载在 `/work/__checks__`，且只在验证时挂载；被测对象此时已是冻结快照。
+- **下发内容本身不带诊断**：starter 不含缺陷注释，题面只写故障现象与契约，集成题的来源清单（SOURCE/PROVENANCE）不随工作区下发；由 `packages/tasks/src/tasks.test.ts` 的守卫测试保持（见 [泄题清理](../testing/2026-11-19-task-leak-cleanup.md)）。
+- **宿主上仍有可读的原件**：本机保存着来源仓库与固定提交，本机 DSH 检出里有 INT-HARNESS 修复后的源码；仓库若在 GitHub 公开，`graders/` 也可被检索。这些只靠提示词条款约束。
 - **导给外部编程 AI 的路径天然隔离**：导出目标在仓库外，`exportWorkspace` 拒绝仓库根、仓库上级与题目包内路径，外部作答方沿 Git 父目录摸不到 `graders/`。
 
 ## Decision
@@ -22,3 +24,4 @@ Status: implemented
 ## Verification
 - 未调用真实作答模型或裁判；边界结论依据固定 DSH 源码 `@deepseek-ai/dsh-fs-sandbox` 与 `@deepseek-ai/dsh-sandbox` 的公开说明。
 - 55 份 `task.md` 全文扫描确认没有隐藏资产路径、检查 ID 或隐藏测试名。
+- 2026-11-19：在库 16 题逐题导出工作区，守卫测试确认无缺陷注释、版本段、评分资产引用、提交号与来源清单文件。

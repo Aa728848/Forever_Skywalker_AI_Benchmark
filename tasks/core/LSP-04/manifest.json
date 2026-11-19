@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0.1.0",
   "taskId": "LSP-04",
-  "taskVersion": "0.2.0",
+  "taskVersion": "0.3.0",
   "title": "并行工作区增量索引与安全发布",
   "runtime": "fsharp",
   "runtimeRange": "dotnet >= 10.0",

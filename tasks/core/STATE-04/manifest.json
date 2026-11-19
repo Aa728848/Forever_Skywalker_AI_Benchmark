@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0.1.0",
   "taskId": "STATE-04",
-  "taskVersion": "0.2.0",
+  "taskVersion": "0.3.0",
   "title": "UI、服务、缓存的故障后一致性",
   "runtime": "typescript",
   "runtimeRange": "node >=24.14.1 <25",
@@ -43,11 +43,9 @@
     "alternative": "graders/STATE-04/alternative",
     "defectDetectors": [
       "hidden/cache-ui-interruption-and-duplicate-notifications-converge",
-      "hidden/layers-stay-consistent-after-failure",
       "hidden/never-reverts-a-layer-that-was-not-applied",
       "hidden/process-exit-after-durable-commit-recovers",
       "hidden/rollback-order-is-exact-reverse",
-      "hidden/rolls-back-every-applied-layer",
       "public/layers-stay-consistent-after-failure",
       "public/restart-rebuilds-projections-after-commit",
       "public/rolls-back-every-applied-layer",
@@ -126,46 +124,6 @@
       "summary": "提交前崩溃无半成品，重试正常。"
     },
     {
-      "id": "hidden/commits-in-fixed-order",
-      "kind": "hidden",
-      "group": "resources",
-      "weight": 1,
-      "critical": false,
-      "summary": "commits in fixed order"
-    },
-    {
-      "id": "hidden/rolls-back-every-applied-layer",
-      "kind": "hidden",
-      "group": "behavior",
-      "weight": 1,
-      "critical": false,
-      "summary": "rolls back every applied layer"
-    },
-    {
-      "id": "hidden/layers-stay-consistent-after-failure",
-      "kind": "hidden",
-      "group": "regression",
-      "weight": 1,
-      "critical": false,
-      "summary": "layers stay consistent after failure"
-    },
-    {
-      "id": "hidden/reports-failing-layer-and-recovers",
-      "kind": "hidden",
-      "group": "behavior",
-      "weight": 1,
-      "critical": false,
-      "summary": "reports failing layer and recovers"
-    },
-    {
-      "id": "hidden/repeated-commit-is-idempotent",
-      "kind": "hidden",
-      "group": "boundary",
-      "weight": 1,
-      "critical": true,
-      "summary": "repeated commit is idempotent"
-    },
-    {
       "id": "hidden/rollback-order-is-exact-reverse",
       "kind": "hidden",
       "group": "behavior",
@@ -217,17 +175,41 @@
       "id": "hidden/process-exit-after-durable-commit-recovers",
       "kind": "hidden",
       "group": "behavior",
-      "weight": 1,
-      "critical": false,
-      "summary": "process exit after durable commit recovers"
+      "weight": 3,
+      "critical": true,
+      "summary": "提交已持久化后进程退出，重启恢复投影且重试不重复交易。"
     },
     {
       "id": "hidden/cache-ui-interruption-and-duplicate-notifications-converge",
       "kind": "hidden",
       "group": "state",
+      "weight": 2,
+      "critical": true,
+      "summary": "缓存/界面写入中断与重复通知后，新实例三层收敛。"
+    },
+    {
+      "id": "hidden/concurrent-commits-keep-every-transaction",
+      "kind": "hidden",
+      "group": "state",
+      "weight": 2,
+      "critical": true,
+      "summary": "同一实例并发提交按调用顺序全部生效，同键冲突仍被拒绝。"
+    },
+    {
+      "id": "hidden/arbitrary-keys-and-values-survive-restart",
+      "kind": "hidden",
+      "group": "boundary",
+      "weight": 2,
+      "critical": true,
+      "summary": "含换行、制表符、引号与非 ASCII 的键值跨进程重启后身份不变。"
+    },
+    {
+      "id": "hidden/retries-and-notifications-do-not-grow-storage",
+      "kind": "hidden",
+      "group": "resources",
       "weight": 1,
       "critical": false,
-      "summary": "cache ui interruption and duplicate notifications converge"
+      "summary": "幂等重试与重复通知不让存储持续增长。"
     }
   ]
 }

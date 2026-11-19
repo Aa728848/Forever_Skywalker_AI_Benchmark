@@ -27,7 +27,6 @@ type Index() =
         match Map.tryFind ticket.Workspace pending with
         | Some current when current.Ticket.Id = ticket.Id ->
             if not (Set.contains path current.Expected) then invalidArg "path" "unexpected document"
-            // 缺陷：分批构建直接改已发布索引，失败与取消前已泄漏半成品。
             let currentVisible = Map.tryFind ticket.Workspace visible |> Option.defaultValue Map.empty
             visible <- Map.add ticket.Workspace (match symbols with | Some value -> Map.add path value currentVisible | None -> Map.remove path currentVisible) visible
             pending <- Map.add ticket.Workspace { current with Changes = Map.add path symbols current.Changes } pending

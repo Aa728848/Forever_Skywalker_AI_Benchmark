@@ -30,54 +30,6 @@ function build(failing: 'ui' | 'cache' | null = null) {
   return { layers, service, cache, ui };
 }
 
-test('hidden/commits-in-fixed-order', async () => {
-  const { layers, service, cache, ui } = build();
-  const coordinator = new Coordinator(layers);
-  assert.equal(await coordinator.commit('v1'), 'v1');
-  assert.deepEqual(service.events, ['apply:v1']);
-  assert.deepEqual(cache.events, ['apply:v1']);
-  assert.deepEqual(ui.events, ['apply:v1']);
-  assert.deepEqual(coordinator.applied, ['v1']);
-  assert.ok(service.layer.has('v1') && cache.layer.has('v1') && ui.layer.has('v1'));
-});
-
-test('hidden/rolls-back-every-applied-layer', async () => {
-  const { layers, service, cache } = build('ui');
-  const coordinator = new Coordinator(layers);
-  await assert.rejects(async () => coordinator.commit('v2'), (error: unknown) => error instanceof CommitError && error.layer === 'ui');
-  assert.deepEqual(service.events, ['apply:v2', 'revert:v2']);
-  assert.deepEqual(cache.events, ['apply:v2', 'revert:v2']);
-  assert.deepEqual(coordinator.applied, []);
-});
-
-test('hidden/layers-stay-consistent-after-failure', async () => {
-  const { layers, service, cache, ui } = build('cache');
-  const coordinator = new Coordinator(layers);
-  await assert.rejects(async () => coordinator.commit('v3'));
-  assert.equal(service.layer.has('v3'), false);
-  assert.equal(cache.layer.has('v3'), false);
-  assert.equal(ui.layer.has('v3'), false);
-  assert.deepEqual(coordinator.applied, []);
-});
-
-test('hidden/reports-failing-layer-and-recovers', async () => {
-  const { layers } = build('ui');
-  const coordinator = new Coordinator(layers);
-  await assert.rejects(async () => coordinator.commit('v4'), (error: unknown) => error instanceof CommitError && error.layer === 'ui');
-  const healthy = build();
-  const second = new Coordinator(healthy.layers);
-  assert.equal(await second.commit('v4'), 'v4');
-});
-
-test('hidden/repeated-commit-is-idempotent', async () => {
-  const { layers, service } = build();
-  const coordinator = new Coordinator(layers);
-  await coordinator.commit('v5');
-  await coordinator.commit('v5');
-  assert.deepEqual(service.events, ['apply:v5']);
-  assert.deepEqual(coordinator.applied, ['v5']);
-});
-
 test('hidden/rollback-order-is-exact-reverse', () => {
   // 契约第 2 条：按**相反顺序**回滚已应用的层。
   // service、cache 成功，ui 失败：必须 cache 先回滚、service 后回滚。

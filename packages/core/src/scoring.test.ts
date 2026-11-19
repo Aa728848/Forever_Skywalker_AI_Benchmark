@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import sample from '../../../examples/assessment.json';
 import { parseAssessment, scoreAssessment, summarizeLevels } from './index.ts';
-import type { Assessment } from '@fsa/contracts';
+import { executionScoreValidator, type Assessment } from '@fsa/contracts';
 
 function input(functional = 100, objective = 100, review = objective): Assessment {
   const value = parseAssessment(structuredClone(sample));
@@ -118,14 +118,14 @@ function manifestFixture(criticalId = 'public/behavior'): TaskManifest {
   };
 }
 
-function executionFixture(statuses: Record<string, 'passed' | 'failed' | 'not-run'>, classification: ExecutionResult['classification']): ExecutionResult {
+function executionFixture(statuses: Record<string, 'passed' | 'failed' | 'not-run'>, classification: ExecutionResult['classification'], manifest: TaskManifest = manifestFixture()): ExecutionResult {
   return {
     schemaVersion: '0.1.0', runId: 'run-test', attemptId: 'attempt-test', taskId: 'CACHE-04', taskVersion: '0.1.0',
     candidateTreeHash: 'a'.repeat(64), classification, isolation: 'none',
     startedAt: '2026-01-01T00:00:00.000Z', finishedAt: '2026-01-01T00:00:01.000Z', durationMs: 1000,
     environment: { profile: 'local', image: null, imageDigest: null, platform: 'test x64', platformVersion: 'v24', candidateRuntimes: ['node'], containerRuntime: null, cpus: 1, totalMemoryMb: 1024, network: false },
     phases: [{ kind: 'public', declaredCommand: ['node', 'x'], argv: ['node', 'x'], cwd: '/w', timeoutMs: 60000, exitCode: 1, signal: null, timedOut: false, cancelled: false, durationMs: 10, resource: { peakRssBytes: null, userCpuMs: null, systemCpuMs: null, sampler: 'unavailable' }, missing: [], artifacts: [] }],
-    checks: manifestFixture().checks.map(check => ({
+    checks: manifest.checks.map(check => ({
       id: check.id, kind: check.kind, group: check.group, critical: check.critical,
       status: statuses[check.id] ?? 'not-run', durationMs: 1,
     })),
@@ -148,18 +148,56 @@ describe('正式评分桥：执行结果 → 可用验证分', () => {
     expect(score.reasons.join(' ')).toContain('代码质量维度仍缺证据');
   });
 
-  it('check 不通过时可用验证分记 0，不给按比例的部分分', () => {
-    // 用户决定：check 不通过直接判 0 分。
-    // 旧行为是按通过项权重给部分分（本用例原本期望 40），会让「没通过」看起来像
-    // 「差不多通过」；实测 ARCH-04 因此拿到 79.58 总分。质量分仍由裁判独立评。
+  it('check 不通过时组内按通过权重比例计分（规则 0.2.0）', () => {
+    // 规则 0.2.0：非关键项失败只按权重扣分；含失败关键项的组才整组记 0。
     const score = scoreExecution(executionFixture({
       'public/behavior': 'passed', 'public/boundary': 'failed', 'public/state': 'passed', 'public/regression': 'passed', 'public/resources': 'passed',
     }, 'check-failed'), manifestFixture());
-    expect(score.functional).toBe(0);
-    // 分组明细仍如实记录哪些通过了，便于定位；只是分数不按比例折算。
+    expect(score.rubricVersion).toBe('0.2.0');
+    expect(score.functional).toBe(40);
     expect(score.groups.find(group => group.group === 'boundary')).toMatchObject({ score: 0, weightPassed: 0, weightTotal: 1 });
-    expect(score.groups.find(group => group.group === 'behavior')).toMatchObject({ weightPassed: 1 });
+    expect(score.groups.find(group => group.group === 'behavior')).toMatchObject({ score: 100, weightPassed: 1 });
     expect(score.reasons.join(' ')).toContain('可用验证未通过');
+  });
+
+  it('新成绩按 0.2.0 记录，0.1.0 历史存档仍能通过校验读取', () => {
+    const score = scoreExecution(executionFixture({ 'public/behavior': 'passed' }, 'check-failed'), manifestFixture());
+    expect(executionScoreValidator.Check(score)).toBe(true);
+    expect(executionScoreValidator.Check({ ...score, rubricVersion: '0.1.0' })).toBe(true);
+    expect(executionScoreValidator.Check({ ...score, rubricVersion: '9.9.9' })).toBe(false);
+  });
+
+  it('含失败关键项的组整组记 0，其它组仍按比例计分', () => {
+    const manifest = manifestFixture();
+    manifest.checks.push(
+      { id: 'public/behavior-extra', kind: 'public', group: 'behavior', weight: 3, critical: false, summary: '测试检查 behavior-extra' },
+      { id: 'public/state-critical', kind: 'public', group: 'state', weight: 1, critical: true, summary: '测试检查 state-critical' },
+    );
+    const score = scoreExecution(executionFixture({
+      'public/behavior': 'passed', 'public/behavior-extra': 'failed', 'public/boundary': 'passed',
+      'public/state': 'passed', 'public/state-critical': 'failed', 'public/regression': 'passed', 'public/resources': 'passed',
+    }, 'check-failed', manifest), manifest);
+    expect(score.groups.find(group => group.group === 'behavior')).toMatchObject({ score: 25, weightPassed: 1, weightTotal: 4 });
+    expect(score.groups.find(group => group.group === 'state')).toMatchObject({ score: 0, weightPassed: 1, weightTotal: 2 });
+    expect(score.functional).toBe(25);
+    expect(score.criticalPassed).toBe(false);
+    expect(score.thresholdMet).toBe(false);
+  });
+
+  it('判为检查失败但所有检查都显示通过时，可用验证仍记 0', () => {
+    const score = scoreExecution(executionFixture({
+      'public/behavior': 'passed', 'public/boundary': 'passed', 'public/state': 'passed', 'public/regression': 'passed', 'public/resources': 'passed',
+    }, 'check-failed'), manifestFixture());
+    expect(score.functional).toBe(0);
+    expect(score.thresholdMet).toBe(false);
+  });
+
+  it('超时时未取得结论的关键项使所在组记 0', () => {
+    const manifest = manifestFixture('public/boundary');
+    manifest.checks.push({ id: 'public/boundary-extra', kind: 'public', group: 'boundary', weight: 1, critical: false, summary: '测试检查 boundary-extra' });
+    const score = scoreExecution(executionFixture({ 'public/behavior': 'passed', 'public/boundary-extra': 'passed' }, 'timeout', manifest), manifest);
+    expect(score.groups.find(group => group.group === 'boundary')).toMatchObject({ score: 0, weightPassed: 1, weightTotal: 2 });
+    expect(score.functional).toBe(20);
   });
 
   it('关键验收项失败时明确不合格', () => {

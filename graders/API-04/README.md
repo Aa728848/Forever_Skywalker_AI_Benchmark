@@ -60,3 +60,15 @@ node scripts/mutants.ts API-04
 ## 尚未证明的部分
 
 本题仍为 fixture-ready；极难是结构性设计目标，未获得不同模型/人工作答的难度校准。没有 Linux 容器执行、真实模型作答、评审一致性或物理断电测试。资源检查测重复重放是否写放大，不等于吞吐量/长期性能基准。事务保证仅覆盖单个本地数据库，外部副作用允许至少一次重放。
+
+## 题面条款对照（0.4.0）
+
+每项隐藏检查都能从下发的 TASK.md 推出；题面不描述隐藏检查本身。
+
+| TASK.md 条款 | 隐藏检查 |
+| --- | --- |
+| 请求身份与确认（1–5） | new-key-identity-is-permanent-and-fifo-ordered、conflict-and-boundary-inputs-leave-state-untouched、durable-crash-submit、durable-lost-ack-replay、durable-concurrent-same-key-submit |
+| 领取、期限和代际（6–10） | lease-generation-fencing-rejects-stale-completions、idempotent-completion-and-result-conflict、durable-crash-claim、durable-crash-result、durable-competing-claim、durable-same-worker-stale-completion |
+| 执行与一致快照（11–14） | run-one-covers-idle-completed-and-superseded、durable-worker-replay-boundary、revision-counts-only-real-changes、snapshot-is-independent-copy-with-stable-order、close-is-idempotent-and-locks-every-method、queue-reuse-does-not-accumulate-state、durable-idempotent-resource-bound、durable-fixed-seed-state-machine |
+| 边界输入与诊断（15–16） | durable-boundaries-and-snapshot、conflict-and-boundary-inputs-leave-state-untouched |
+| 旧接口回归 | restart-new-key-has-unique-id、resource-retries-do-not-accumulate |

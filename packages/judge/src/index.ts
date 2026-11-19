@@ -1,4 +1,4 @@
-import { judgeConfigValidator, reviewVerdictValidator, type JudgeConfig, type ReviewVerdict } from '@fsa/contracts';
+import { judgeConfigValidator, reviewVerdictValidator, rubricVersion, type JudgeConfig, type ReviewVerdict } from '@fsa/contracts';
 import { createHash } from 'node:crypto';
 export { createEnvironmentJudge, createOpenAICompatibleCompletion } from './http.ts';
 export { compareReviews, mergeReviewRounds } from './comparison.ts';
@@ -120,7 +120,7 @@ function verifyVerdict(parsed: unknown, request: ReviewRequest, config: JudgeCon
     throw new JudgeUnavailableError('评审判决的 run/attempt 与请求不一致。');
   }
   if (parsed.promptVersion !== config.promptVersion) throw new JudgeUnavailableError('评审判决的提示版本与配置不一致。');
-  if (parsed.taskId !== request.taskId || parsed.model !== config.model || parsed.rubricVersion !== '0.1.0') {
+  if (parsed.taskId !== request.taskId || parsed.model !== config.model || parsed.rubricVersion !== rubricVersion) {
     throw new JudgeUnavailableError('评审判决的题目、模型或评分规则版本与请求不一致。');
   }
   const ids = new Set(request.materials.map(material => material.id));
@@ -244,7 +244,7 @@ export function sampleVerdict(
     runId: request.runId,
     attemptId: request.attemptId,
     taskId: request.taskId,
-    rubricVersion: '0.1.0',
+    rubricVersion,
     model,
     promptVersion,
     dimensions: {

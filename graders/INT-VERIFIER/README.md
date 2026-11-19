@@ -12,3 +12,14 @@
 执行 `node scripts/task.ts verify INT-VERIFIER`，三向验证全部通过后才允许推进 `fixture-ready`。集成题单独报告，正式成绩仍需要隔离、校准和独立质量评审。
 
 2026-09-14新增3个近似错误修复，保留0.1.0行为版本，验证完整prompt身份、共享flight的成本归属、失败写入后的验收时效。声明见 `mutants.json`，审查见 `mutation-review.md`；`pnpm task:mutants INT-VERIFIER` 已3/3有效检出。
+
+## 题面条款对照（0.2.0）
+
+每项隐藏检查都能从下发的 TASK.md 推出；题面不描述隐藏检查本身。
+
+| TASK.md 条款 | 隐藏检查 |
+| --- | --- |
+| 行为 1、2 | failed-write-and-wrong-session-do-not-reuse-verdict、criteria-loss-cannot-be-hidden-by-perfect-mean |
+| 行为 3 | cache-identity-covers-prompt-and-rule-version |
+| 行为 4 | concurrent-engines-share-one-flight-and-one-cost |
+| 行为 4、6 | failed-flight-can-retry-and-disk-cache-stays-bounded |

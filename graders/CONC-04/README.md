@@ -20,3 +20,14 @@
 5. 任一阶段缺失检查 ID 都视为未取得结论。
 
 运行：`pnpm task:verify CONC-04`。
+
+## 题面条款对照（0.3.0）
+
+每项隐藏检查都能从下发的 TASK.md 推出；题面不描述隐藏检查本身。
+
+| TASK.md 条款 | 隐藏检查 |
+| --- | --- |
+| JobRunner 契约 1–5、8 | effect-ledger-is-the-authority、out-of-order-and-duplicate-mix |
+| JobRunner 契约 6 | crash-after-effect-does-not-double-apply、resume-drains-pending-effects |
+| JobRunner 契约 7 | new-runner-reads-state-from-store |
+| ShardMerge | shards-real-process-crash-and-resume、shards-parallel-workers-and-checksum、shards-stale-generation-and-content-conflict |

@@ -13,7 +13,9 @@ export const qualityWeights = { simplicity: 0.4, maintainability: 0.3, decouplin
 export const qualityTotalPoints = 50;
 /** 每维在质量分中的满分数。由维度个数推导，增删维度时总分口径自动保持 50。 */
 export const qualityPointsPerDimension = qualityTotalPoints / Object.keys(qualityWeights).length;
-export const rubricVersion = '0.1.0';
+/** 评分规则版本：0.2.0 起可用验证按组比例计分、含失败关键项的组记 0。历史存档仍可能是 0.1.0。 */
+export const rubricVersion = '0.2.0';
+const rubricVersionSchema = Type.Union([Type.Literal('0.1.0'), Type.Literal('0.2.0')]);
 
 const text = Type.String({ minLength: 1, maxLength: 2000 });
 const id = Type.String({ minLength: 1, maxLength: 100, pattern: '^[a-zA-Z0-9_.:-]+$' });
@@ -67,7 +69,7 @@ export type Assessment = Type.Static<typeof AssessmentSchema>;
 export const assessmentValidator = Schema.Compile(AssessmentSchema);
 
 export const ScoreResultSchema = Type.Object({
-  mode: Type.Literal('preview'), rubricVersion: Type.Literal('0.1.0'),
+  mode: Type.Literal('preview'), rubricVersion: rubricVersionSchema,
   functional: score, quality: score, total: score,
   dimensions: Type.Object({ simplicity: score, maintainability: score, decoupling: score }, { additionalProperties: false }),
   readiness: Type.Union([Type.Literal('complete'), Type.Literal('pending'), Type.Literal('infra-error')]),
@@ -183,7 +185,7 @@ export const ExecutionManifestSchema = Type.Object({
   schemaVersion: Type.Literal('0.1.0'),
   runId: id,
   attemptId: id,
-  ruleVersion: Type.Literal('0.1.0'),
+  ruleVersion: rubricVersionSchema,
   task: TaskManifestSchema,
   environment: Type.Object({
     profile: Type.Union([Type.Literal('local'), Type.Literal('linux-container')]),
@@ -445,7 +447,7 @@ export const ExecutionGroupScoreSchema = Type.Object({
 export const ExecutionScoreSchema = Type.Object({
   schemaVersion: Type.Literal('0.1.0'),
   mode: Type.Union([Type.Literal('formal'), Type.Literal('local'), Type.Literal('rehearsal')]),
-  rubricVersion: Type.Literal('0.1.0'),
+  rubricVersion: rubricVersionSchema,
   runId: id,
   attemptId: id,
   taskId: id,

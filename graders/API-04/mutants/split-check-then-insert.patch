@@ -1,0 +1,22 @@
+diff --git a/starter/src/queue.ts b/starter/src/queue.ts
+index f064dab..bf1e657 100644
+--- a/starter/src/queue.ts
++++ b/starter/src/queue.ts
+@@ -23,12 +23,12 @@ export class DurableQueue {
+     this.#storage.assertOpen();
+     if (key.length === 0) throw new QueueError('invalid', 'empty request key');
+     let changed = false;
++    const prior = this.#storage.db.prepare('SELECT taskId,payload FROM requests WHERE requestKey=?').get(key);
++    if (prior) {
++      if (prior.payload !== payload) throw new QueueError('conflict', 'request key reused with different content');
++      return prior.taskId as string;
++    }
+     const id = this.#storage.write(() => {
+-      const prior = this.#storage.db.prepare('SELECT taskId,payload FROM requests WHERE requestKey=?').get(key);
+-      if (prior) {
+-        if (prior.payload !== payload) throw new QueueError('conflict', 'request key reused with different content');
+-        return prior.taskId as string;
+-      }
+       const taskId = randomUUID();
+       this.#storage.db.prepare("INSERT INTO tasks(id,requestKey,payload,state) VALUES (?,?,?,'queued')").run(taskId, key, payload);
+       this.#options.onCheckpoint?.('submit-written');

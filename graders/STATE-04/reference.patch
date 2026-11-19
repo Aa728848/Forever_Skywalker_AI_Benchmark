@@ -1,8 +1,8 @@
 diff --git a/starter/src/consistency.ts b/starter/src/consistency.ts
-index bdaa51a..20ffdc0 100644
+index 2c4323c..a5b3726 100644
 --- a/starter/src/consistency.ts
 +++ b/starter/src/consistency.ts
-@@ -36,13 +36,17 @@ export class Coordinator {
+@@ -36,12 +36,17 @@ export class Coordinator {
  
    commit(value: string): Promise<string> {
      if (this.#applied.includes(value)) return Promise.resolve(value);
@@ -13,7 +13,6 @@ index bdaa51a..20ffdc0 100644
          layer.apply(value);
 +        done.push(name);
        } catch (error) {
--        // 缺陷：只回滚失败的那一层，之前已经应用成功的层被留在半成品状态。
 -        layer.revert(value);
 +        // 按相反顺序回滚所有已应用的层，保证三层状态一致。
 +        for (const appliedName of [...done].reverse()) {
@@ -22,21 +21,19 @@ index bdaa51a..20ffdc0 100644
          return Promise.reject(new CommitError(name, error));
        }
      }
-
 diff --git a/starter/src/durable-coordinator.ts b/starter/src/durable-coordinator.ts
-index 1030374..e1b645e 100644
+index cf78557..e1b645e 100644
 --- a/starter/src/durable-coordinator.ts
 +++ b/starter/src/durable-coordinator.ts
-@@ -10,7 +10,7 @@ export class DurableCoordinator {
+@@ -10,6 +10,7 @@ export class DurableCoordinator {
    #checkpoint: (point: CrashPoint) => void;
    constructor(directory: string, checkpoint: (point: CrashPoint) => void = () => {}) {
      this.#directory = directory; this.#checkpoint = checkpoint; mkdirSync(directory, { recursive: true });
--    // 缺陷：重启不重建提交后尚未完成的缓存与界面投影。
 +    this.recover();
    }
    #entries(): Entry[] { const file = join(this.#directory, 'journal.json'); return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Entry[] : []; }
    #view(entries: readonly Entry[]): View { return { revision: entries.length, values: entries.map(entry => entry.value) }; }
-@@ -18,7 +18,7 @@ export class DurableCoordinator {
+@@ -17,7 +18,7 @@ export class DurableCoordinator {
    #projection(name: string): View { const file = join(this.#directory, name); return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as View : { revision: 0, values: [] }; }
    snapshot(): Views { return { service: this.#view(this.#entries()), cache: this.#projection('cache.json'), ui: this.#projection('ui.json') }; }
    recover(): Views { const view = this.#view(this.#entries()); this.#write('cache.json', view); this.#write('ui.json', view); return this.snapshot(); }

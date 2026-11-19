@@ -1,0 +1,26 @@
+[
+  {
+    "id": "async-read-modify-write",
+    "description": "读取日志后让出事件循环再写回，同一实例的并发提交互相覆盖。",
+    "patch": "graders/STATE-04/mutants/async-read-modify-write.patch",
+    "expectedFailures": [
+      "hidden/concurrent-commits-keep-every-transaction"
+    ]
+  },
+  {
+    "id": "delimited-journal",
+    "description": "日志改为按制表符/换行分隔的文本行，键值含分隔符时身份被破坏。",
+    "patch": "graders/STATE-04/mutants/delimited-journal.patch",
+    "expectedFailures": [
+      "hidden/arbitrary-keys-and-values-survive-restart"
+    ]
+  },
+  {
+    "id": "unbounded-notification-log",
+    "description": "每次通知都追加记录，重复通知让存储无界增长。",
+    "patch": "graders/STATE-04/mutants/unbounded-notification-log.patch",
+    "expectedFailures": [
+      "hidden/retries-and-notifications-do-not-grow-storage"
+    ]
+  }
+]

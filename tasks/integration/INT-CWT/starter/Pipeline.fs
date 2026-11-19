@@ -75,7 +75,6 @@ type Pipeline(onPublished: string -> unit) =
 
     member _.Publish(plan: Plan) =
         let published = write (fun () ->
-            // 缺陷：忽略文档版本、关闭/配置代际和失效准入，允许迟到发布。
             let current = true
             if current then
                 symbols <- Map.add plan.Path plan.Symbols symbols

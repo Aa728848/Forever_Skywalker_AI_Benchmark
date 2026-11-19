@@ -414,7 +414,7 @@ describe('质量证据接入执行档案', () => {
         runId: envelope.runId,
         attemptId: envelope.attemptId,
         taskId,
-        rubricVersion: '0.1.0',
+        rubricVersion: '0.2.0',
         model: 'bench-judge-1',
         promptVersion: 'review-v1',
         dimensions: { simplicity: dimension(), maintainability: dimension(), decoupling: dimension() },

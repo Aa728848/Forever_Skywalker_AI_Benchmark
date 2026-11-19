@@ -1,12 +1,11 @@
 diff --git a/starter/Pipeline.fs b/starter/Pipeline.fs
-index 7e23de2..f0e64d5 100644
+index 8ceeb58..f0e64d5 100644
 --- a/starter/Pipeline.fs
 +++ b/starter/Pipeline.fs
-@@ -75,8 +75,11 @@ type Pipeline(onPublished: string -> unit) =
+@@ -75,7 +75,11 @@ type Pipeline(onPublished: string -> unit) =
  
      member _.Publish(plan: Plan) =
          let published = write (fun () ->
--            // 缺陷：忽略文档版本、关闭/配置代际和失效准入，允许迟到发布。
 -            let current = true
 +            // 只允许当前文档与当前配置代际下的精确准入发布。
 +            let current =
@@ -16,7 +15,6 @@ index 7e23de2..f0e64d5 100644
              if current then
                  symbols <- Map.add plan.Path plan.Symbols symbols
                  diagnostics <- Map.add plan.Path plan.Errors diagnostics
-
 diff --git a/starter/upstream/src/LSP/DocumentStore.fs b/starter/upstream/src/LSP/DocumentStore.fs
 index 19ff6e4..e78b7be 100644
 --- a/starter/upstream/src/LSP/DocumentStore.fs

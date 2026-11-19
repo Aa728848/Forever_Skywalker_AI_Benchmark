@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0.1.0",
   "taskId": "CACHE-04",
-  "taskVersion": "0.4.0",
+  "taskVersion": "0.5.0",
   "title": "并发冷启动、持久化和版本隔离",
   "runtime": "typescript",
   "runtimeRange": "node >=24.14.1 <25",

@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0.1.0",
   "taskId": "BND-04",
-  "taskVersion": "0.2.0",
+  "taskVersion": "0.3.0",
   "title": "超深、超大和畸形输入的有界解析",
   "runtime": "typescript",
   "runtimeRange": "node >=24.14.1 <25",

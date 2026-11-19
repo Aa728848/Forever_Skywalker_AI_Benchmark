@@ -41,7 +41,6 @@ export class Coordinator {
       try {
         layer.apply(value);
       } catch (error) {
-        // 缺陷：只回滚失败的那一层，之前已经应用成功的层被留在半成品状态。
         layer.revert(value);
         return Promise.reject(new CommitError(name, error));
       }

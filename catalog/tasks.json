@@ -1,7 +1,7 @@
 [
   {
     "id": "FE-04",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "title": "多工作区实时视图一致性与资源预算",
     "domain": "前端交互",
     "difficulty": "extreme",
@@ -29,7 +29,7 @@
   },
   {
     "id": "LSP-04",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "title": "并行工作区增量索引与安全发布",
     "domain": "LSP 与编辑器协议",
     "difficulty": "hard",
@@ -56,7 +56,7 @@
   },
   {
     "id": "API-04",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "title": "持久任务队列：并发领取、租约隔离与崩溃恢复",
     "domain": "后端与服务协议",
     "difficulty": "hard",
@@ -84,7 +84,7 @@
   },
   {
     "id": "CACHE-04",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "title": "并发冷启动、持久化和版本隔离",
     "domain": "缓存",
     "difficulty": "medium",
@@ -114,7 +114,7 @@
   },
   {
     "id": "BND-04",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "title": "超深、超大和畸形输入的有界解析",
     "domain": "参数与边界解析",
     "difficulty": "medium",
@@ -143,7 +143,7 @@
   },
   {
     "id": "THR-04",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "title": "多线程代际发布与中断恢复",
     "domain": "多线程",
     "difficulty": "hard",
@@ -171,7 +171,7 @@
   },
   {
     "id": "CONC-04",
-    "version": "0.2.1",
+    "version": "0.3.0",
     "title": "持久分片归并、崩溃恢复与代际发布",
     "domain": "异步并发",
     "difficulty": "extreme",
@@ -199,7 +199,7 @@
   },
   {
     "id": "ARCH-04",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "title": "插件热切换、失败回滚与资源归属",
     "domain": "耦合与解耦",
     "difficulty": "extreme",
@@ -228,7 +228,7 @@
   },
   {
     "id": "GRAPH-04",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "title": "依赖图批次更新与诊断快照原子发布",
     "domain": "递归与图算法",
     "difficulty": "medium",
@@ -257,7 +257,7 @@
   },
   {
     "id": "LIFE-04",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "title": "子进程故障、回收和验收重入隔离",
     "domain": "生命周期",
     "difficulty": "easy",
@@ -286,7 +286,7 @@
   },
   {
     "id": "PERF-04",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "title": "长会话重放的延迟、吞吐与内存预算",
     "domain": "性能优化",
     "difficulty": "easy",
@@ -317,7 +317,7 @@
   },
   {
     "id": "STATE-04",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "title": "UI、服务、缓存的故障后一致性",
     "domain": "持久化与故障恢复",
     "difficulty": "easy",
@@ -346,7 +346,7 @@
   },
   {
     "id": "INT-CWT",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "title": "LSP、缓存与编辑器全链路",
     "domain": "原仓库集成",
     "difficulty": "extreme",
@@ -373,7 +373,7 @@
   },
   {
     "id": "INT-HARNESS",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "title": "长会话续跑与重连一致性",
     "domain": "原仓库集成",
     "difficulty": "extreme",
@@ -401,7 +401,7 @@
   },
   {
     "id": "INT-VERIFIER",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "title": "自动验收证据时效与重入控制",
     "domain": "原仓库集成",
     "difficulty": "extreme",
@@ -430,7 +430,7 @@
   },
   {
     "id": "INT-TRADING",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "title": "模拟行情与账本恢复一致性",
     "domain": "原仓库集成",
     "difficulty": "extreme",

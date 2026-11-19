@@ -46,7 +46,6 @@ export class AcceptanceRunner {
   }
 
   accept(): Promise<AcceptanceResult> {
-    // 缺陷：不检查是否已有验收在途，第二次调用会直接启动第二个子进程。
     const child = this.#port.spawn();
     this.#busy = true;
     return new Promise<AcceptanceResult>(resolve => {

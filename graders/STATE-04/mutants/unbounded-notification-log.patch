@@ -1,0 +1,19 @@
+diff --git a/starter/src/durable-coordinator.ts b/starter/src/durable-coordinator.ts
+index e1b645e..24d4207 100644
+--- a/starter/src/durable-coordinator.ts
++++ b/starter/src/durable-coordinator.ts
+@@ -1,4 +1,4 @@
+-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
++import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+ import { join } from 'node:path';
+ export type CrashPoint = 'before-commit' | 'after-commit' | 'after-cache' | 'after-ui';
+ export interface View { readonly revision: number; readonly values: readonly string[] }
+@@ -18,7 +18,7 @@ export class DurableCoordinator {
+   #projection(name: string): View { const file = join(this.#directory, name); return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as View : { revision: 0, values: [] }; }
+   snapshot(): Views { return { service: this.#view(this.#entries()), cache: this.#projection('cache.json'), ui: this.#projection('ui.json') }; }
+   recover(): Views { const view = this.#view(this.#entries()); this.#write('cache.json', view); this.#write('ui.json', view); return this.snapshot(); }
+-  notify(revision: number): Views { const entries = this.#entries(); if (!Number.isSafeInteger(revision) || revision < 0 || revision > entries.length) throw new RangeError('通知版本非法'); return this.recover(); }
++  notify(revision: number): Views { const entries = this.#entries(); if (!Number.isSafeInteger(revision) || revision < 0 || revision > entries.length) throw new RangeError('通知版本非法'); appendFileSync(join(this.#directory, 'notifications.log'), revision + '\n'); return this.recover(); }
+   async commit(key: string, value: string): Promise<View> {
+     const entries = this.#entries(); const existing = entries.find(entry => entry.key === key);
+     if (existing !== undefined) { if (existing.value !== value) throw new DurableConflictError(); return this.recover().service; }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0.1.0",
   "taskId": "LIFE-04",
-  "taskVersion": "0.3.0",
+  "taskVersion": "0.4.0",
   "title": "子进程故障、回收和验收重入隔离",
   "runtime": "typescript",
   "runtimeRange": "node >=24.14.1 <25",
@@ -48,7 +48,8 @@
       "hidden/timeout-reaps-real-descendant",
       "public/judge-context-does-not-reenter-acceptance",
       "public/new-snapshot-invalidates-old-passing-result",
-      "public/rejects-concurrent-acceptance"
+      "public/rejects-concurrent-acceptance",
+      "hidden/judge-call-during-development-run-is-inert"
     ]
   },
   "limits": {
@@ -201,6 +202,22 @@
       "weight": 1,
       "critical": false,
       "summary": "spawn errors release busy"
+    },
+    {
+      "id": "hidden/judge-call-during-development-run-is-inert",
+      "kind": "hidden",
+      "group": "state",
+      "weight": 2,
+      "critical": true,
+      "summary": "开发验收在途时裁判调用返回 null，不启动子进程、不改变在途状态与结论。"
+    },
+    {
+      "id": "hidden/host-process-exits-after-mixed-outcomes",
+      "kind": "hidden",
+      "group": "resources",
+      "weight": 2,
+      "critical": true,
+      "summary": "正常、崩溃、超时与启动失败结算后，宿主进程能自然退出。"
     }
   ]
 }

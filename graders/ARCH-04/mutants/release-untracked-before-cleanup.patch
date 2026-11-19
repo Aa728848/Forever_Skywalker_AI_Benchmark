@@ -1,0 +1,13 @@
+diff --git a/starter/src/async-plugins.ts b/starter/src/async-plugins.ts
+index c25753a..a1655e9 100644
+--- a/starter/src/async-plugins.ts
++++ b/starter/src/async-plugins.ts
+@@ -56,7 +56,7 @@ export class AsyncPluginHost {
+     scope.start(plugin);
+     return result;
+   }
+-  async #release(scope:Scope):Promise<void>{try{await scope.close();}finally{this.#scopes.delete(scope);}}
++  async #release(scope:Scope):Promise<void>{this.#scopes.delete(scope);await scope.close();}
+   async #activate(scope:Scope,generation:number):Promise<Activation> {
+     try{await scope.done;}catch(error){
+       const errors=[error];try{await this.#release(scope);}catch(cleanup){errors.push(cleanup);}

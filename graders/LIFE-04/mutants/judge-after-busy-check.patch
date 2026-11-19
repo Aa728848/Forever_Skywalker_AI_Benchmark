@@ -1,0 +1,14 @@
+diff --git a/starter/src/process-acceptance.ts b/starter/src/process-acceptance.ts
+index 447df97..1fc2447 100644
+--- a/starter/src/process-acceptance.ts
++++ b/starter/src/process-acceptance.ts
+@@ -17,8 +17,8 @@ export class ProcessAcceptance {
+   get latest(): ProcessResult | null { return this.#latest === null ? null : { ...this.#latest }; }
+   invalidate(snapshot: string): void { this.#generation += 1; this.#snapshot = snapshot; this.#latest = null; }
+   run(snapshot: string, context: 'development' | 'judge' = 'development'): Promise<ProcessResult | null> {
+-    if (context === 'judge') return Promise.resolve(null);
+     if (this.#busy) return Promise.reject(new BusyError());
++    if (context === 'judge') return Promise.resolve(null);
+     this.invalidate(snapshot); const generation = this.#generation; this.#busy = true;
+     return new Promise((resolve, reject) => {
+       let child: ReturnType<typeof spawn>;

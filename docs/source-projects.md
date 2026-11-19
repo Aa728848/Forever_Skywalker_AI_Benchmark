@@ -86,11 +86,11 @@
 | 集成题 | 来源/依赖清单 | 许可 |
 | --- | --- | --- |
 | INT-CWT | tasks/integration/INT-CWT/PROVENANCE.json | cwtools MIT；固定 FSharp.Data 3.3.1 依赖 Apache-2.0 |
-| INT-HARNESS | tasks/integration/INT-HARNESS/starter/SOURCE.json | MIT |
+| INT-HARNESS | tasks/integration/INT-HARNESS/SOURCE.json | MIT |
 | INT-SUB | tasks/integration/INT-SUB/starter/SOURCE.json | subscription 与 vendored harness 各自 MIT |
 | INT-VERIFIER | tasks/integration/INT-VERIFIER/source-provenance.json | MIT |
-| INT-TRADING | tasks/integration/INT-TRADING/starter/SOURCE.json | 保留原 PolyForm Noncommercial 1.0.0 |
+| INT-TRADING | tasks/integration/INT-TRADING/SOURCE.json | 保留原 PolyForm Noncommercial 1.0.0 |
 | INT-WEB | tasks/integration/INT-WEB/source-provenance.json | 根/SSH Apache-2.0；plugin-manager 单包 BSD-3-Clause；yaml 2.9.0 ISC |
 | INT-PY | tasks/integration/INT-PY/starter/SOURCE.json | MIT；从公开仓库固定 8db8a114355a9d7fdf9a8d1d5c87f6aeebd18770 恢复 |
 
-缺陷注入文件会与原源码哈希不同，这种差异在各题清单、参考补丁及题面中明确记录。INT-TRADING/SUB 也保留了上游已有缺陷，未经修复的原基线会如实失败，不能为了显示绿色而改写历史。
+缺陷注入文件会与原源码哈希不同，这种差异在各题清单与参考补丁中明确记录。在库的四道集成题（INT-CWT、INT-HARNESS、INT-TRADING、INT-VERIFIER）的清单只留在题目包内、不随工作区下发，题面只描述故障现象；许可证文件照常下发。INT-TRADING/SUB 也保留了上游已有缺陷，未经修复的原基线会如实失败，不能为了显示绿色而改写历史。

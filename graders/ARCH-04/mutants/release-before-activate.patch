@@ -1,0 +1,15 @@
+diff --git a/starter/src/async-plugins.ts b/starter/src/async-plugins.ts
+index c25753a..d851899 100644
+--- a/starter/src/async-plugins.ts
++++ b/starter/src/async-plugins.ts
+@@ -64,8 +64,8 @@ export class AsyncPluginHost {
+       return {id:scope.id,status:'superseded'};
+     }
+     if(this.#closed||generation!==this.#generation){await this.#release(scope);return {id:scope.id,status:'superseded'};}
+-    const previous=this.#active;this.#active=scope;
+-    if(previous)await this.#release(previous);
++    if(this.#active)await this.#release(this.#active);
++    this.#active=scope;
+     return {id:scope.id,status:'active'};
+   }
+   dispose():Promise<void> {

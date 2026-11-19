@@ -10,7 +10,6 @@ export class DurableCoordinator {
   #checkpoint: (point: CrashPoint) => void;
   constructor(directory: string, checkpoint: (point: CrashPoint) => void = () => {}) {
     this.#directory = directory; this.#checkpoint = checkpoint; mkdirSync(directory, { recursive: true });
-    // 缺陷：重启不重建提交后尚未完成的缓存与界面投影。
   }
   #entries(): Entry[] { const file = join(this.#directory, 'journal.json'); return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Entry[] : []; }
   #view(entries: readonly Entry[]): View { return { revision: entries.length, values: entries.map(entry => entry.value) }; }

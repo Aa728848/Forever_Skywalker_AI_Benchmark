@@ -1,0 +1,13 @@
+diff --git a/starter/src/process-acceptance.ts b/starter/src/process-acceptance.ts
+index 447df97..7d4ccda 100644
+--- a/starter/src/process-acceptance.ts
++++ b/starter/src/process-acceptance.ts
+@@ -15,7 +15,7 @@ export class ProcessAcceptance {
+   constructor(command: ProcessCommand) { if (!Number.isSafeInteger(command.timeoutMs) || command.timeoutMs < 1) throw new RangeError('超时预算非法'); this.#command = command; }
+   get busy(): boolean { return this.#busy; }
+   get latest(): ProcessResult | null { return this.#latest === null ? null : { ...this.#latest }; }
+-  invalidate(snapshot: string): void { this.#generation += 1; this.#snapshot = snapshot; this.#latest = null; }
++  invalidate(snapshot: string): void { this.#generation += 1; this.#snapshot = snapshot; }
+   run(snapshot: string, context: 'development' | 'judge' = 'development'): Promise<ProcessResult | null> {
+     if (context === 'judge') return Promise.resolve(null);
+     if (this.#busy) return Promise.reject(new BusyError());

@@ -1,0 +1,13 @@
+diff --git a/starter/src/process-acceptance.ts b/starter/src/process-acceptance.ts
+index 447df97..5732c88 100644
+--- a/starter/src/process-acceptance.ts
++++ b/starter/src/process-acceptance.ts
+@@ -28,7 +28,7 @@ export class ProcessAcceptance {
+       const timer = setTimeout(() => { timedOut = true; if (child.pid !== undefined) stopTree(child.pid); }, this.#command.timeoutMs);
+       child.once('error', error => { failed = true; clearTimeout(timer); this.#busy = false; reject(error); });
+       child.once('close', (exitCode, signal) => {
+-        clearTimeout(timer); this.#busy = false; if (failed || child.pid === undefined) return;
++        this.#busy = false; if (failed || child.pid === undefined) return;
+         stopTree(child.pid);
+         const result: ProcessResult = { snapshot, fault: timedOut ? 'timeout' : signal !== null ? 'killed' : exitCode === 0 ? 'exited' : 'crashed', exitCode, signal, pid: child.pid };
+         if (generation === this.#generation && snapshot === this.#snapshot) this.#latest = result;

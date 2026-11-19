@@ -1,0 +1,26 @@
+[
+  {
+    "id": "judge-after-busy-check",
+    "description": "先判断在途再判断裁判上下文，开发验收在途时裁判调用被 BusyError 拒绝。",
+    "patch": "graders/LIFE-04/mutants/judge-after-busy-check.patch",
+    "expectedFailures": [
+      "hidden/judge-call-during-development-run-is-inert"
+    ]
+  },
+  {
+    "id": "timer-kept-after-close",
+    "description": "子进程正常结束后没有清理超时计时器，宿主进程被拖到超时预算结束。",
+    "patch": "graders/LIFE-04/mutants/timer-kept-after-close.patch",
+    "expectedFailures": [
+      "hidden/host-process-exits-after-mixed-outcomes"
+    ]
+  },
+  {
+    "id": "invalidate-keeps-latest",
+    "description": "切换快照代际时没有撤销已有的通过结论。",
+    "patch": "graders/LIFE-04/mutants/invalidate-keeps-latest.patch",
+    "expectedFailures": [
+      "public/new-snapshot-invalidates-old-passing-result"
+    ]
+  }
+]

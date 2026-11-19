@@ -3,7 +3,7 @@ import { lstatSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { JudgeProtocolError, JudgeUnavailableError, sampleVerdict, type JudgeAdapter, type JudgeConfiguration, type ReviewOutcome, type ReviewRequest } from '@fsa/judge';
-import { explainReviewVerdict, reviewVerdictValidator, type ReviewVerdict } from '@fsa/contracts';
+import { explainReviewVerdict, reviewVerdictValidator, rubricVersion, type ReviewVerdict } from '@fsa/contracts';
 import { checkDshInstallation, DshCleanupError, dshReviewPreset, dshWorkspaceOptionsFromEnvironment, resolveDshWorkspacePermission, runDsh, type DshRunOptions, type DshRunResult } from './dsh.ts';
 
 export interface DshJudgeOptions {
@@ -157,7 +157,7 @@ function verifyVerdict(value: unknown, request: ReviewRequest, options: DshJudge
   }
   const verdict = normalized as ReviewVerdict;
   if (verdict.runId !== request.runId || verdict.attemptId !== request.attemptId || verdict.taskId !== request.taskId
-    || verdict.model !== options.model || verdict.promptVersion !== options.promptVersion || verdict.rubricVersion !== '0.1.0') {
+    || verdict.model !== options.model || verdict.promptVersion !== options.promptVersion || verdict.rubricVersion !== rubricVersion) {
     const issues = ['判决的身份或版本与请求不一致'];
     throw new JudgeProtocolError(protocolMessage('DSH 评分 Agent 判决的身份或版本与请求不一致', context.roundId, issues),
       { roundId: context.roundId, rawResponse: boundedRaw(context.rawResponse), issues });

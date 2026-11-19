@@ -36,7 +36,7 @@ initialize timed out after 10000ms waiting for dsh profile "sdk"
    不是「无法判断」。`scoreExecution` 已把未取得的检查项按被测失败记 0。取消才真的没有结论。
 4. **漂移改为记录并继续**：`comparisonGroups` 在 drift 非空时已经把各组均分置为 null
    （报告显示「待定」、不合并不可比的分数），诚实性不依赖中途停下；而中止的代价是丢掉其余全部作答。
-5. **check 不通过直接判 0**（`checkFailed` 时 `functional = 0`）：按通过项比例给部分分会让
+5. **（已被 [评分规则 0.2.0](../feature/2026-11-19-partial-functional-scoring.md) 取代：现为按组比例计分、关键项失败的组记 0）** **check 不通过直接判 0**（`checkFailed` 时 `functional = 0`）：按通过项比例给部分分会让
    「没通过」看起来像「差不多通过」。质量分仍由裁判独立评——用户明确只要求可用验证分归零。
    未取得结论的两种情形（基础设施故障、取消）保持 null，那是「无法判断」，与「没通过」不同。
 

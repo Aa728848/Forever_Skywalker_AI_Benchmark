@@ -1,14 +1,14 @@
 # LIFE-04 · 子进程故障、回收和验收重入隔离
 
-- 难度：极度困难；题型：独立核心题；能力域：生命周期。运行时：TypeScript on Node.js 24。题目版本：0.3.0。
+- 运行时：TypeScript on Node.js 24。题目版本：0.4.0。
 
-## 背景
+## 场景
 
-`starter/src/acceptance.ts` 用子进程执行一次验收。当前实现**不隔离重入**：
-已有验收在途时再次调用 `accept()` 会直接启动第二个子进程，两个验收互相踩（资源竞争、结果串台、回收混乱）。
-请在**不改变公开接口**的前提下修复。
+开发环境用子进程执行一次验收，并把最近一次通过结论用作提交依据。线上观察到：两次验收同时运行、互相踩踏，结果串台；超时后子进程的后代仍然存活；切换到新快照后，旧快照的通过结论仍被当作依据；裁判执行时又触发了自身的验收；验收结束后宿主进程迟迟不能退出。
 
-## 公开接口（冻结）
+修复 `starter/src/acceptance.ts`（注入式子进程端口）与 `starter/src/process-acceptance.ts`（真实子进程），公开接口不变。
+
+## AcceptanceRunner：公开接口（冻结）
 
 ```ts
 export interface ChildHandle { readonly pid: number; kill(): void; onExit(listener: (code: number | null, signal: string | null) => void): void }
@@ -25,18 +25,12 @@ export class AcceptanceRunner {
 }
 ```
 
-## 必须满足的行为契约
+1. `accept()` 启动一个子进程，退出时按 `classify` 分类：带 signal 为 `killed`；否则 `code === 0` 为 `exited`，非零或 null 为 `crashed`。
+2. 无论哪类结束，子进程都必须被回收并记入 `reaped`（pid 顺序与启动顺序一致）；故障与信号终止还要调用 `kill()`，正常退出不调用。`reaped` 返回副本。
+3. 已有验收在途（`busy` 为 true）时再次调用 `accept()` 必须以 `BusyError` 拒绝，不得启动第二个子进程。
+4. 验收完成后 `busy` 为 false，可以再次 `accept()`。信号信息原样保留在结果里。
 
-1. `accept()` 启动一个子进程；退出时按 `classify` 分类：`code === 0` 为 `exited`，非零/null 为 `crashed`，带 signal 为 `killed`。
-2. **回收**：无论哪类结束，子进程都必须被回收并记入 `reaped`（pid 顺序与启动顺序一致）；故障与信号终止还要调用 `kill()`。
-3. **重入隔离**：已有验收在途（`busy` 为 true）时再次调用 `accept()` 必须**拒绝**并抛 `BusyError`，
-   不得启动第二个子进程。
-4. 验收完成后 `busy` 为 false，可以再次 `accept()`。
-5. 信号信息必须原样保留在结果里，不得丢弃。
-
-## 真实子进程、验收上下文与快照代际（0.1.1）
-
-保留注入式 AcceptanceRunner；另在 `starter/src/process-acceptance.ts` 修复真实进程适配。
+## ProcessAcceptance：公开接口（冻结）
 
 ```ts
 export interface ProcessCommand { readonly command: string; readonly args: readonly string[]; readonly cwd: string; readonly timeoutMs: number }
@@ -50,24 +44,19 @@ export class ProcessAcceptance {
 }
 ```
 
-- run 启动真实命令，按退出码、信号、超时返回分类；超时预算是正安全整数。启动错误原样拒绝且释放 busy，任何正常结算都解除 busy。
-- judge 上下文直接返回 null，不得启动子进程，防止裁判执行再次触发自身验收。已有在途进程时 development 调用以 BusyError 拒绝。
-- 每次开始验收及 invalidate 都切换快照代际并使 latest 失效。只允许对应当前快照与当前代际的结果写入 latest；旧结果仍返回给原调用者，但不能成为新快照的通过证据。
-- 超时必须清理仍在运行的父进程与后代。Linux 使用独立进程组，父进程异常退出后也必须清理同组后代；Windows 本机专项验证活跃进程树回收，父进程已退出后的孤儿回收须在正式 Linux 档案验证。
-- 检查真实启动 Node 父/子进程，以进程存在性和退出码验收，不能仅调用假的 kill() 记账。
+- `run` 启动真实命令，按退出码、信号与超时返回分类；超时预算必须是正安全整数。启动错误原样拒绝并解除 busy；任何结算都解除 busy。
+- `judge` 上下文直接返回 `null`，不启动子进程，也不改变 busy、快照代际或 `latest`，即使此时有开发验收在途；这样裁判执行不会再次触发自身验收。已有在途进程时，`development` 调用以 `BusyError` 拒绝。
+- 每次开始开发验收以及每次 `invalidate`，都切换快照代际并使 `latest` 失效（即使快照字符串相同）。只有对应当前快照与当前代际的结果才能写入 `latest`；旧结果仍返回给原调用者，但不能成为新快照的通过依据。
+- 超时必须清理仍在运行的父进程及其后代。Linux 使用独立进程组，父进程异常退出后也要清理同组后代；Windows 本机验证活跃进程树的回收。
+- 验收结算后不得留下仍在运行的子进程或计时器：一系列正常退出、崩溃、超时与启动失败结束之后，宿主进程能够自然退出。
+- 检查真实启动 Node 父子进程，以进程存在性和退出码验收，不能只调用假的 `kill()` 记账。
 
 ## 限制
 
-- 只改 `starter/`；不得引入第三方依赖；AcceptanceRunner 继续通过注入 ChildPort，ProcessAcceptance 使用真实子进程；
-  不得使用 `enum`、`namespace`、构造函数参数属性。
+- 只修改 `starter/`；不得引入第三方依赖；`AcceptanceRunner` 继续通过注入的 `ChildPort` 工作，`ProcessAcceptance` 使用真实子进程；不得使用 `enum`、`namespace`、构造函数参数属性。
 
-## 公开检查
+## 运行公开检查
 
 ```powershell
 node --test --test-isolation=none --test-reporter=tap "public-tests/**/*.test.ts"
 ```
-
-## 判定
-
-- 参考实现通过全部公开与未公开检查；缺陷起始版本只被声明的检出项判失败；替代实现同样通过。
-- 本阶段产出检查结论与可用验证分；代码质量评审接入前总分保持待定。

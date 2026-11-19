@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0.1.0",
   "taskId": "API-04",
-  "taskVersion": "0.3.0",
+  "taskVersion": "0.4.0",
   "title": "持久任务队列：并发领取、租约隔离与崩溃恢复",
   "runtime": "typescript",
   "runtimeRange": "node >=24.14.1 <25",
@@ -55,7 +55,8 @@
       "hidden/revision-counts-only-real-changes",
       "public/durable-content-conflict",
       "public/durable-expired-lease-fencing",
-      "public/durable-result-failure-is-atomic"
+      "public/durable-result-failure-is-atomic",
+      "hidden/durable-concurrent-same-key-submit"
     ]
   },
   "limits": {
@@ -290,46 +291,6 @@
       "summary": "durable fixed seed state machine"
     },
     {
-      "id": "hidden/submits-and-records-task-id",
-      "kind": "hidden",
-      "group": "behavior",
-      "weight": 1,
-      "critical": false,
-      "summary": "submits and records task id"
-    },
-    {
-      "id": "hidden/repeated-key-returns-same-task-id",
-      "kind": "hidden",
-      "group": "regression",
-      "weight": 1,
-      "critical": false,
-      "summary": "repeated key returns same task id"
-    },
-    {
-      "id": "hidden/restart-reuses-existing-record",
-      "kind": "hidden",
-      "group": "behavior",
-      "weight": 1,
-      "critical": false,
-      "summary": "restart reuses existing record"
-    },
-    {
-      "id": "hidden/failed-write-leaves-no-partial-record",
-      "kind": "hidden",
-      "group": "behavior",
-      "weight": 1,
-      "critical": false,
-      "summary": "failed write leaves no partial record"
-    },
-    {
-      "id": "hidden/distinct-keys-get-distinct-ids-and-empty-key-is-rejected",
-      "kind": "hidden",
-      "group": "boundary",
-      "weight": 1,
-      "critical": true,
-      "summary": "distinct keys get distinct ids and empty key is rejected"
-    },
-    {
       "id": "hidden/restart-new-key-has-unique-id",
       "kind": "hidden",
       "group": "behavior",
@@ -344,6 +305,14 @@
       "weight": 1,
       "critical": false,
       "summary": "resource retries do not accumulate"
+    },
+    {
+      "id": "hidden/durable-concurrent-same-key-submit",
+      "kind": "hidden",
+      "group": "state",
+      "weight": 2,
+      "critical": true,
+      "summary": "两个进程并发提交同一请求键：同内容得到同一任务，不同内容以 conflict 拒绝。"
     }
   ]
 }

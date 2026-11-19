@@ -1,0 +1,12 @@
+diff --git a/starter/src/durable-coordinator.ts b/starter/src/durable-coordinator.ts
+index e1b645e..79f33e3 100644
+--- a/starter/src/durable-coordinator.ts
++++ b/starter/src/durable-coordinator.ts
+@@ -22,6 +22,7 @@ export class DurableCoordinator {
+   async commit(key: string, value: string): Promise<View> {
+     const entries = this.#entries(); const existing = entries.find(entry => entry.key === key);
+     if (existing !== undefined) { if (existing.value !== value) throw new DurableConflictError(); return this.recover().service; }
++    await new Promise(resolve => setImmediate(resolve));
+     this.#checkpoint('before-commit'); entries.push({ key, value }); this.#write('journal.json', entries); this.#checkpoint('after-commit');
+     const view = this.#view(entries); this.#write('cache.json', view); this.#checkpoint('after-cache'); this.#write('ui.json', view); this.#checkpoint('after-ui'); return view;
+   }

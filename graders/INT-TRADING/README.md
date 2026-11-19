@@ -12,3 +12,12 @@ SOURCE.json记录固定提交和原始源码摘要；参考补丁、替代实现
 # 近似错误修复验证
 
 保留 0.1.0 题面与原模块集成范围。新增四个受信反例：内存在 rename 前发布、请求去重缺失指纹、磁盘提交前通知、重启错误取消已绑定会话的执行。既有公开/隐藏链路能够检出，运行 `pnpm task:mutants INT-TRADING`；这只是对列举反例的验证，不表示所有错误均被覆盖。
+
+## 题面条款对照（0.2.0）
+
+每项隐藏检查都能从下发的 TASK.md 推出；题面不描述隐藏检查本身。
+
+| TASK.md 条款 | 隐藏检查 |
+| --- | --- |
+| 写盘失败与重试 | state-retry-after-create-failure |
+| 保留原有行为 | regression-startup-reconciliation、resources-lock-and-history-bound |
