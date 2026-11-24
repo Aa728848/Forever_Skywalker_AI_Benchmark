@@ -42,6 +42,8 @@ pnpm dsh:compare --check --provider <供应商> --model <模型> --preset standa
 
 `--check` 现在会校验预设挂载前置条件（曾经会在资产缺失时报「预检通过」的假通过），但仍**不启动会话、不调用模型**。要确认预设真能挂载，用真实 `runDsh` 跑一次并看 `observedPresets` 是否等于请求值——**必须是实测，不能推断**。
 
+探针的供应商名必须是本机**真实存在**的：写成不存在的供应商会在 `session/query` 阶段就被 `no adapter registered for provider` 挡掉，`observedPresets` 根本拿不到，探针等于没测挂载。正确写法是真实供应商 + 一个**不存在的模型名**，失败点才会落在预设挂载之后、首个模型请求之前（模型调用 0，`finishReason: error` 是预期结果）。
+
 ## 已知的六个耦合点（历史踩坑，改这里最可能出错）
 
 1. **预设资产**：`packages/preset/agent-presets/**` 已删除。现为 `packages/bundle/web-app/presets/<id>.patch.yml`，整份 YAML 作为**第二个 launch patch 层**交付（含 `!!js` 标签，JSON 层载不动）。

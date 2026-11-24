@@ -44,6 +44,22 @@
 
 **未做**：未调用真实作答模型或裁判；未改执行器的作答隔离；未删除已下线题目的评分资产。
 
+## 2026-11-24 DSH 0.2.3-alpha.2 同步：无需代码适配，实测挂载与预检通过
+
+DSH 从 0.2.2-rc.3 升级到 0.2.3-alpha.2（中间跨过 0.2.2-rc.4/rc.5 与 0.2.3-alpha.1 三个 tag）。本轮**没有任何项目代码改动**——按 release 标签之间的实际 diff 逐个核对耦合路径，再实测挂载。
+
+**体检**：`pnpm dsh:doctor` 九条资产路径、八项包解析、迁移平面（22 行顶层 disabled）全部 OK，唯一 FAIL 是不变的 sdk profile 不含 web-app bundle（自动作答不需要插件预设）。版本行读到 `sdk 0.2.3-alpha.2 @ C:/Users/A/Documents/deepseek-harness`。
+
+**diff 结论（rc.3→alpha.2，逐耦合点）**：迁移平面 `cordis.patch.yml` 增加了 `tool-session-control`、`mcp-account`、`authentication-token`、`ui-session-status`、`remote-connection`、`action-cards`/`creation-recommendations`/`plugin-recommendations` 三对行与 `ui-session-panel`，删除了 `ui-settings-plugin-inventory`/`ui-settings-plugins` 等 web 面行。用项目自己的 `agentPlaneDisabledRows` 对 rc.3 与 alpha.2 两版**真实文本**实测解析，结果逐 id 完全相同（22 行、无增删）——新增的 disabled 行 `tool-session-control` 落在平面范围之外，不改变「预设缺席时要让出的宿主行」清单。起点注释未改，解析不漂移。预设补丁层：`standard.patch.yml` 新增 `tool-cordis` 行、`cordis.patch.yml` 给 `tool-skill` 加 `excludedSkills: [official-plugins, personalized-pages]`、`ptc.patch.yml` 给 `skill-filesystem` 加 `customSkillDirs` 并把 `tool-plugin-manager` 的 `disabled: true` 改成 `!!js "!ctx.get('profileContext')"`；这些都是预设文本内容，本项目原样转交第二层补丁，**不产生代码耦合**。注册表 `agent-preset-registry` 的 Config 仍只有 `default`/`selectedDefault`（`display.ts`/`types.ts` 内部调整），`list()/mount()/composeFrom/composedPreset` 与 `broken` 形状不变。`settings` 包路径与具名导出不变。`llm`/`llm-pi-ai` 把 `api-key.ts` 与部分 content 逻辑移入 `request-images.ts`/`message.ts`，适配器仍是具名导出、入口路径不变。`tool-subagent/model-selection-settings` 与 `tool-cordis/host` 两个子路径仍在各自 `exports` 中；`cordis-host-runner` 未改名。SDK client/server 的变更集中在新的事件流（`process-events`）、审批与恢复语义，本项目不消费。CLI 入口 `apps/cli/lib/bin.js` 不变。
+
+**实测（模型调用 0）**：真实 `runDsh` 逐个挂载 standard/ptc/minimal/cordis，四次 `observedPresets` 均等于请求值，`dshVersion` 均为 `0.2.3-alpha.2`；探针用本机真实供应商 `workbuddy-subscription` 配一个不存在的**模型**名，失败发生在预设挂载之后、首个模型请求之前，因此 `finishReason: error` 是预期结果、模型调用为 0。（用不存在的**供应商**名探针会在 `session/query` 阶段就被 `no adapter registered` 挡掉，`observedPresets` 拿不到，不能用来判断挂载。）`pnpm dsh:compare --check --provider workbuddy-subscription --model deepseek-v4.1-flash --preset standard --reasoning high --tasks FE-04` 通过（含固定镜像与预设挂载前置条件）。
+
+**实验语义**：四份预设 YAML 的内容又变了（standard 增 `tool-cordis`、ptc 改 `tool-plugin-manager` 的禁用条件、cordis 的 `tool-skill` 增 `excludedSkills`），预设指纹随文本变化，`comparisonGroups` 会报漂移、续跑拒绝混用，**新一轮必须用新的 `--experiment-id`**。指纹按「预设声明文本 + 迁移平面行 id + 项目供应商层」计算，本轮一切旧报告都不可与 0.2.3-alpha.2 的新作答合并。
+
+**本轮验证**：`pnpm check` exit 0（类型检查、55 题目录一致性、**290 项** vitest 22 文件全通过、Web 生产构建）；`pnpm dsh:doctor` 只剩一项不变 FAIL；真实挂载探针四次全中；`pnpm dsh:compare --check` 通过。注意 `pnpm check` 的首次运行曾在 `apps/api/src/launches.test.ts` 的 GET 字节一致断言上偶发失败一次，单跑该文件 48 项全过、随后的完整 `pnpm check` 也全绿——仍是 0.2.2-rc.3 记录过的既有时序敏感簇，与 DSH 无关。
+
+**未做**：未调用真实作答或裁判模型（模型评测仍暂停）；未重建固定镜像；未改项目代码。
+
 ## 2026-11-16 DSH 0.2.2-rc.3 同步：无需代码适配，实测挂载与预检通过
 
 DSH 从 0.2.2-rc.1 升级到 0.2.2-rc.3。本轮**没有任何项目代码改动**——逐文件 diff 两个 release 标签之间的全部耦合路径并实测，全部兼容。
