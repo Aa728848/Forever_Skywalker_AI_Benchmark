@@ -357,16 +357,19 @@ describe('项目供应商档案作为 launch patch 层注入作答会话', () =>
     // 第 0 层是本项目的 launch 补丁，第 1 层是预设声明，第 2 层是项目供应商档案。
     expect(seen[0]![0]).toBe(join(options.scratchDirectory!, 'with-project', 'launch.patch.json'));
     const rows = JSON.parse(readFileSync(seen[0]![2]!, 'utf8')) as Record<string, unknown>[];
-    // 先 insert 再按 id 配置：无论 profile 补丁层有没有这一行，会话里只挂载一条项目路由集。
-    expect(rows[0]).toMatchObject({ insert: [{ id: 'fsa-pi-ai-providers', name: '@deepseek-ai/dsh-llm-pi-ai' }] });
-    expect(rows[1]).toMatchObject({ id: 'fsa-pi-ai-providers' });
-    const providers = (rows[1]!.config as { providers: Record<string, unknown> }).providers;
-    expect(Object.keys(providers)).toEqual(['project-gw']);
-    expect(providers['project-gw']).toMatchObject({
+    // 每条项目路由一行 provider 插件，先 insert 再按 id 配置；不能再挂第二个适配器实例——
+    // 适配器把 ctx.piAiProviders 作为服务提供出去，cordis 拒绝同名服务的第二个持有者。
+    expect(rows[0]).toMatchObject({ insert: [{ id: 'fsa-pi-ai-provider-project-gw', name: '@deepseek-ai/dsh-llm-pi-ai/provider' }] });
+    expect(rows[1]).toMatchObject({ id: 'fsa-pi-ai-provider-project-gw', name: '@deepseek-ai/dsh-llm-pi-ai/provider' });
+    expect(rows[1]!.config).toMatchObject({
+      provider: 'project-gw',
       displayName: '项目网关', api: 'openai-completions', baseURL: 'https://project.invalid/v1', apiKeyEnv: 'PROJECT_GW_KEY',
       models: [{ id: 'project-model', name: 'Project', contextWindow: 131072, maxTokens: 8192, input: ['text', 'image'],
         reasoningEfforts: { off: null, low: 'low' } }],
     });
+    // 适配器实例只能有一个：任何一层都不能再出现裸 llm-pi-ai 适配器行。
+    expect(rows.some(row => Array.isArray(row.insert)
+      && row.insert.some(item => (item as { name?: string }).name === '@deepseek-ai/dsh-llm-pi-ai'))).toBe(false);
     // 档案只存引用名：注入层里绝不能出现密钥值本身。
     expect(readFileSync(seen[0]![2]!, 'utf8')).not.toContain('sk-');
     // 指纹必须把这一层算进去：否则改了供应商档案，两次不可比的作答会被当成同一条件。
@@ -392,7 +395,7 @@ describe('项目供应商档案作为 launch patch 层注入作答会话', () =>
         const rows = JSON.parse(readFileSync(launch.patches[0]!, 'utf8')) as Record<string, unknown>[];
         const inserted = rows.flatMap(item => Array.isArray(item.insert) ? item.insert : []) as Record<string, unknown>[];
         expect(inserted).toContainEqual(expect.objectContaining({ id: 'agent-preset-registry' }));
-        expect(inserted.some(item => item.id === 'fsa-pi-ai-providers')).toBe(false);
+        expect(inserted.some(item => String(item.id).startsWith('fsa-pi-ai-provider'))).toBe(false);
         expect(readFileSync(launch.patches[1]!, 'utf8')).toBe(presetPatchText('standard', 1));
         return { close: async () => {}, run: async () => result('completed') };
       } });

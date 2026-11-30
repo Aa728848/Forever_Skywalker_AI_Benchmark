@@ -1,5 +1,27 @@
 # 开发交接与执行手册
 
+## 2026-11-30 DSH 0.2.3-alpha.3 同步：删除 Host inspect 子路径，pi-ai 供应商改按 provider 行
+
+DSH 从 0.2.3-alpha.2 升级到 0.2.3-alpha.3。本轮**有代码改动**：体检报出一条包解析 FAIL（`@deepseek-ai/dsh-tool-cordis/host`），逐 diff 核对后又发现一处 doctor 看不到的静默漂移——项目供应商档案原本靠「再挂一条 llm-pi-ai 适配器行」注入，新版适配器把 `ctx.piAiProviders` 作为服务提供出去，第二个实例根本挂不上。
+
+**体检**：`pnpm dsh:doctor` 九条资产路径、八项包解析（其中一项换成 `@deepseek-ai/dsh-llm-pi-ai/provider`）与迁移平面（22 行顶层 disabled，逐 id 与 alpha.2 相同）全部 OK；唯一 FAIL 仍是不变的 sdk profile 不含 web-app bundle（自动作答不需要插件预设）。版本行读到 `sdk 0.2.3-alpha.3 @ C:/Users/A/Documents/deepseek-harness`。
+
+**改动**（[DSH 预设与报告清理](notes/implemented/feature/2026-09-14-dsh-presets-and-report-cleanup.md)、[pi-ai 供应商档案](notes/implemented/feature/2026-09-27-pi-ai-provider-profiles.md) 已就地更新）：
+
+- `packages/evaluation/src/dsh.ts`：启动补丁删掉 `cordis-inspect-providers` 行——0.2.3-alpha.3 删除了 `@deepseek-ai/dsh-tool-cordis/host` 子路径，五个 Host inspect provider 改由 `cordis-host-runner` 挂载时自行注册；项目供应商档案改为**每条路由一行** `@deepseek-ai/dsh-llm-pi-ai/provider`（行 id `fsa-pi-ai-provider-<路由>`，config 为 `provider` 加该路由字段），不再新增第二个适配器行。
+- `scripts/dsh-doctor.ts`：探针由被删除的 `tool-cordis/host` 换成 `@deepseek-ai/dsh-llm-pi-ai/provider`，仍在「后五项是启动补丁实际插入的模块名」范围内。
+- `packages/evaluation/src/dsh.test.ts`：供应商层断言改按 provider 行；新增「任何一层都不得出现裸 `llm-pi-ai` 适配器行」的守卫，防止重复适配器实例回归。
+
+其余耦合点复核无需改动：注册表 `default` 由必填改为可选（本项目显式传值）、SDK server 新增 `startupWaitMs`（默认 0）、`tool-executor-*`→`tool-registry-*` 改名与 `tool-fs` 去掉 `applyPatch: false`、sdk-app 新增 `mcp-manager` 行，均不在本项目消费面上。
+
+**实测（模型调用 0）**：真实 `runDsh` 在**项目供应商档案非空**时逐个挂载 standard/ptc/minimal/cordis，四次 `observedPresets` 均等于请求值，`finishReason: error` 是预期结果（真实供应商 `workbuddy-subscription` + 不存在的模型名 + `reasoningEffort: default`；对不存在的模型传 `high` 会在更早的模型校验处被拒，拿不到 `observedPresets`）。修复前后的同一条探针给出干净对照：修复前 `session/query` 报 `no adapter registered for provider "fsa-probe"`（项目路由根本没注册），修复后报 `pi-ai provider "fsa-probe" has no configured model`（路由已注册、只是模型不存在）。
+
+**实验语义**：standard、ptc、cordis 三份预设 YAML 内容又变了，预设指纹随之改变，`comparisonGroups` 会报漂移、续跑拒绝混用，**新一轮必须用新的 `--experiment-id`**。
+
+**本轮验证**：`pnpm typecheck`、`pnpm catalog:check`（19 题）、`pnpm build` 全部通过；vitest 286–289/290，失败项全部落在 `apps/api/src/launches.test.ts`，堆栈指向该文件的 `afterEach` 清理（`ENOTEMPTY: Directory not empty`——supervisor 子进程还在往 scratch 目录写，Windows 上递归删除因此失败），失败用例名每轮不同、单跑该文件 48/48 全过，属于既有不稳定簇，与本次改动无关；`%TEMP%` 下留有 40 个 `fsa-api-launches-*` 残留目录可佐证。`pnpm dsh:doctor` 只剩一项不变 FAIL；真实挂载探针四次全中；`pnpm dsh:compare --check` 通过（读到 DSH 0.2.3-alpha.3）。
+
+**未做**：未调用真实作答或裁判模型；未重建固定镜像；未改题库；未修 `launches.test.ts` 的既有清理竞态。
+
 ## 2026-11-19 新增三道极难核心题 ARCH-05、PERF-05、STATE-05
 
 用户要求从 cwtools-vscode 与 dsh-chatgpt-subscription 再出算法、解耦、优化、竞态类题目，扩充 3 道极难题。按用户选择做成独立核心题，放入现有能力域；核心题扩到 15 道（目录规则改为每个能力域至少一道），题库共 19 道。设计、取舍与教训见 [新增三道极难核心题](notes/implemented/feature/2026-11-19-three-extreme-core-tasks.md)。

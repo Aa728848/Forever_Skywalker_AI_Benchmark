@@ -146,10 +146,16 @@ profile 层与 home 层两个路径，不需要搬家也能读到。搬家只带
   被读取并放进请求头，不落盘、不进响应正文、不进错误消息、不进日志。
 - **作答会话真的用得上**：`preparePreset()` 把档案写成 `<scratch>/project-providers.patch.json`，
   `runDsh` 的 `patches` 变成 `[launch.patch.json, preset.patch.yml, project-providers.patch.json]`，
-  即 `--patch` 顺序的最后一层（同名以项目档案为准）。`fingerprint` 只在档案非空时把这一层的
-  行内容 `JSON.stringify` 后一并摘要，因此改档案会改变指纹；档案为空时一层都不产生，
-  挂载内容与指纹都与改动前完全相同。补丁行先 `insert` 再按固定 id `fsa-pi-ai-providers` 配置，
-  因此 profile 补丁层有没有这一行都只多挂一条项目路由集。
+  即 `--patch` 顺序的最后一层（同名以项目档案为准）。注入层里**每条项目路由一行**
+  `@deepseek-ai/dsh-llm-pi-ai/provider`（id 为 `fsa-pi-ai-provider-<路由>`，config 是 `provider`
+  加这条路由的档案字段）：项目路由按「声明在适配器行之后者生效」叠加到 profile 补丁层那条既有
+  `llm-pi-ai` 上，既不整块替换它的 `config.providers`，也不再挂第二个适配器实例。**适配器实例只能有一个**——
+  它把 `ctx.piAiProviders` 作为服务提供出去，cordis 对同名服务的第二次 `provide` 直接抛
+  `service "piAiProviders" has been registered at …`；DSH 0.2.3-alpha.3 之前本项目用的是第二条
+  `llm-pi-ai` 行，升级后该行挂不上、项目路由在 `session/query` 阶段报 `no adapter registered for provider`。
+  补丁行先 `insert` 再按 id 配置，因此 profile 补丁层有没有这一行都只挂项目路由自己那一行。
+  `fingerprint` 只在档案非空时把这一层的行内容 `JSON.stringify` 后一并摘要，因此改档案会改变指纹；
+  档案为空时一层都不产生，挂载内容与指纹都与改动前完全相同。
 - **目录列出它们**：`dsh-catalog.ts` 的 `mergeProjectProviders()` 把项目 provider 并入 `providers`，
   同名以项目档案为准并标 `source: "project"`，补丁层的标 `source: "dsh-patch"`。目录协议仍不带任何
   凭据字段（连引用名都不进目录），「已配置 / 未配置」由 `GET /api/providers` 单独回答。

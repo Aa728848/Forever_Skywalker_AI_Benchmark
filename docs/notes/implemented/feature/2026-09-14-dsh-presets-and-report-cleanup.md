@@ -23,6 +23,12 @@ DSH 0.1.7-rc.2 重构了预设机制，本项目按新布局适配：预设资�
 
 0.2.3-alpha.2 复核同样无需代码改动：`agentPlaneDisabledRows` 对 rc.3/alpha.2 两版平面文本实测解析出**逐 id 相同**的 22 行（平面新增的 `tool-session-control` 等行落在平面范围之外）；注册表 Config 仍只有 `default`/`selectedDefault`（`display.ts`/`types.ts` 内部调整），`list()/mount()/composeFrom/composedPreset` 与 `broken` 形状不变；`settings` 包路径与具名导出不变；`llm`/`llm-pi-ai` 内部把 `api-key.ts` 与部分 content 逻辑移入 `request-images.ts`/`message.ts`，适配器仍是具名导出、入口路径不变；`@deepseek-ai/dsh-tool-subagent/model-selection-settings` 与 `@deepseek-ai/dsh-tool-cordis/host` 两个子路径仍在各自 `exports` 中；`cordis-host-runner` 未改名；CLI `bin.js` 入口不变。四份预设 YAML 内容又变了（standard 增 `tool-cordis`、ptc 把 `tool-plugin-manager` 的 `disabled: true` 换成 `!!js "!ctx.get('profileContext')"` 并给 `skill-filesystem` 加 `customSkillDirs`、cordis 的 `tool-skill` 加 `excludedSkills: [official-plugins, personalized-pages]`），指纹随之变化，跨版本比较仍必须换新的 `--experiment-id`。
 
+0.2.3-alpha.3 同步改了三处代码，都是版本演进删改本项目直接依赖的入口：
+
+- **`@deepseek-ai/dsh-tool-cordis/host` 子路径被删除**：五个 Host inspect provider 移进 `cordis-host-runner`，后者挂载时自行注册进检查注册表（web-app 与 sdk-app 的 bundle 都删掉了 `cordis-inspect-providers` 行）。启动补丁里那一行与 `pnpm dsh:doctor` 的对应探针一并移除，`cordis-host-runner` 行保留。
+- **pi-ai 供应商改为按路由的 provider 行**：新增 `@deepseek-ai/dsh-llm-pi-ai/provider` 子路径与 `ctx.piAiProviders` 服务（`src/registry.ts`，按「声明在适配器行之后者生效」叠加路由）。适配器把该服务提供出去，cordis 对同名服务第二次 `provide` 抛 `service "piAiProviders" has been registered at …`，因此「再挂一条 `llm-pi-ai` 适配器行承载项目档案」不再是可行做法：项目档案改按每条路由一行 provider 行注入（`providerPatchRows`），适配器行保留自己的 `providers` 字典，`pnpm dsh:doctor` 增补该子路径探针。
+- **注册表与 SDK 的可选化**：注册表 Config 的 `default` 从必填改为可选，缺省时 `resolve/mount` 报 `agent-preset/no-default`（本项目始终显式传 `default`，无行为变化）；SDK server 新增 `startupWaitMs`（默认 0，用于等 MCP 首次连接），`maxTokensAsSuccess` 未变。base bundle 把 `tool-executor-native/ptc` 改名 `tool-registry-native/ptc`、`tool-fs` 去掉 `applyPatch: false`，sdk-app 新增 `mcp-manager` 行，均不在本项目消费面上。
+
 0.2.2-rc.3 逐项复核仍成立，无需代码改动：迁移平面用同一 `agentPlaneDisabledRows` 对 rc.1/rc.3 两版文本实测解析出完全相同的 22 行（平面文件的变更全在 web 面行与注释）；注册表仅 `session.ts` 注释变化，事件形状与 Config 不变；persona、settings 与枚举所在的 `llm-pi-ai/catalog.ts` 零源码变化；两个适配器保持具名导出；SDK server 的 subagent 归属/恢复语义变化（`parentSessionId` 取自事件、`waitForTreeWork`、拒绝直接恢复 subagent 会话）不在本项目消费面上；CLI `bin.js` 入口不变；vendored cordis 核心无代码变更。
 
 新增预设、单个思考等级与报告输出选项，保留既有 --modes 多思考等级接口。预设和思考等级形成独立组合，固定一个模型，保持各组合分别计分。每个实验使用独占临时根和 RunStore，DSH 会话/存储/附件/新预设输出重定向本次 scratch。最终作答、评分、裁判及分级证据打包 gzip JSON，逐文件和压缩文件回读校验，报告保存成功后才删除临时根。
@@ -47,5 +53,6 @@ DSH 0.1.7-rc.2 重构了预设机制，本项目按新布局适配：预设资�
 - 0.2.2-rc.1 同步：`packages/evaluation/src/dsh.test.ts` 28 项通过，含两条新回归——迁移平面在终点注释改名后不再延伸到文件末尾、以 `/` 开头的提示词在创建运行时之前被拒（假 factory 未被调用）。
 - 0.2.2-rc.1 实测挂载：真实 `runDsh` 逐个挂载 standard/ptc/minimal/cordis 与 reviewOnly 评分路径，五次均 `observedPresets` 等于请求值。探针故意使用不存在的模型，失败发生在预设挂载之后、首个模型请求之前，因此**模型调用为 0**，`finishReason: error` 是预期的探针结果。
 - 0.2.2-rc.3 实测挂载：同样五条路径全部 `observedPresets` 等于请求值（模型调用 0）；`pnpm dsh:compare --check` 通过（含固定镜像核对与预设挂载前置条件）；目录发现实测读到 14 个供应商与 4 个 bundle 预设。
+- 0.2.3-alpha.3 实测挂载：standard/ptc/minimal/cordis 四条路径在**项目供应商档案非空**的条件下全部 `observedPresets` 等于请求值（模型调用 0）。同一条探针在修复前于 `session/query` 报 `no adapter registered for provider "fsa-probe"`，修复后报 `pi-ai provider "fsa-probe" has no configured model`——证明项目路由确由 provider 行注册，而不是「能启动就算过」。探针要求 `reasoningEffort: default`：对不存在的模型名传 `high` 会在更早的校验处被拒（`does not support reasoning effort`），拿不到 `observedPresets`。
 - 0.2.3-alpha.2 实测挂载：standard/ptc/minimal/cordis 四条路径全部 `observedPresets` 等于请求值、`dshVersion` 为 `0.2.3-alpha.2`（模型调用 0；探针用真实供应商配不存在的**模型**名，失败落在挂载之后、首个模型请求之前。用不存在的供应商名会在 `session/query` 阶段就被 `no adapter registered` 挡掉，拿不到 `observedPresets`，不能用来判断挂载）；`pnpm dsh:compare --check` 通过；完整 `pnpm check` 通过（290 项 vitest 22 文件、类型检查、55 题目录一致性、Web 生产构建）。
 - Windows CLI 首次预检发现 pnpm 的 PowerShell shim 将逗号列表转为空格，已针对性修复列表解析。四预设统一 High、中文“创造”与多题/多思考列表两种命令预检均通过，预检临时目录已自动清理，模型调用0。

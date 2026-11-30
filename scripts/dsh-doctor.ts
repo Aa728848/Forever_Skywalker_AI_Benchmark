@@ -72,7 +72,7 @@ check('本 profile 可注册预设', profileHasRegistry,
 // 后五项是启动补丁实际插入的模块名：作答会话按名字装载它们，改名即启动失败。
 for (const pkg of ['@deepseek-ai/dsh-settings', '@deepseek-ai/dsh-agent-preset', '@deepseek-ai/dsh-llm',
   '@deepseek-ai/dsh-tool-subagent/model-selection-settings', '@deepseek-ai/dsh-cordis-host-runner',
-  '@deepseek-ai/dsh-tool-cordis/host', '@deepseek-ai/dsh-llm-pi-ai', '@deepseek-ai/dsh-persona']) {
+  '@deepseek-ai/dsh-llm-pi-ai/provider', '@deepseek-ai/dsh-llm-pi-ai', '@deepseek-ai/dsh-persona']) {
   let resolved: string | null = null;
   try { resolved = createRequire(pathToFileURL(join(profileDir, 'package.json')).href).resolve(pkg); } catch { /* 未安装 */ }
   check('解析 ' + pkg, resolved !== null, resolved ?? '无法从该 profile 解析');

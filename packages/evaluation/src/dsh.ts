@@ -116,9 +116,13 @@ export function providerProfileValue(profile: ProviderProfile): Record<string, u
 /** 档案默认位置：packages/evaluation/src/dsh.ts 上溯三层即仓库根，与 data/experiments 同一基准。 */
 export const projectProviderStorePath = fileURLToPath(new URL('../../../data/provider-profiles.json', import.meta.url));
 
-/** 注入层与导出共用的一行：固定 id，保证同一路由不会被注册两次。 */
-export const projectProviderRowId = 'fsa-pi-ai-providers';
-const projectProviderPluginName = '@deepseek-ai/dsh-llm-pi-ai';
+/**
+ * 注入层的行 id 前缀：每条项目路由各占一行，id 为 `<前缀>-<路由>`，同一路由因此只注册一次。
+ * 行 id 同时是这条路由的设置命名空间，所以它必须跟着路由走、不能共用一个常量。
+ */
+export const projectProviderRowPrefix = 'fsa-pi-ai-provider';
+/** 承载单条路由的插件：0.2.3-alpha.3 起适配器行不再接受第二个实例（服务 piAiProviders 只能提供一次）。 */
+const projectProviderPluginName = '@deepseek-ai/dsh-llm-pi-ai/provider';
 const providerIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const credentialRefPattern = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const maxProviders = 64;
@@ -294,20 +298,27 @@ export function writeProjectProviderStore(path: string, store: ProjectProviderSt
 }
 
 /**
- * 注入层的内容：**新增**一个 pi-ai 插件行来承载项目档案，而不是改写 profile 补丁层里
- * 那条既有的 llm-pi-ai——补丁层的 config 是整块替换的，改写它会连用户手工声明的
- * 供应商（stepfun、mimo 等）一起抹掉。
+ * 注入层的内容：项目档案的**每条路由各一行** `@deepseek-ai/dsh-llm-pi-ai/provider`，
+ * 而不是改写 profile 补丁层里那条既有的 llm-pi-ai，也不是再挂一个适配器实例——
+ * 补丁层的 config 是整块替换的，改写它会连用户手工声明的供应商（stepfun、mimo 等）
+ * 一起抹掉；而适配器实例只能有一个：它把 `ctx.piAiProviders` 作为服务提供出去，
+ * cordis 对同名服务直接报「has been registered at」，第二个实例根本挂不上
+ * （0.2.3-alpha.3 起；表现是项目路由在 session/query 阶段报 `no adapter registered`）。
  *
- * 同一层里先 insert 再按 id 配置，语义是「没有就插入、已存在（例如之前导出过）就覆盖」：
- * 无论 profile 补丁层里有没有这一行，会话里都恰好只挂载一条属于本项目的 pi-ai 路由集，
- * 而 profile 补丁层那条既有行保持原样、继续服务它自己声明的供应商。
+ * provider 行按「声明在适配器行之后者生效」的规则叠加：适配器自己的 providers 字典
+ * 保持原样、继续服务它声明的供应商，项目路由只覆盖同名路由。
+ * 同一层里先 insert 再按 id 配置，语义是「没有就插入、已存在（例如之前导出过）就覆盖」。
  * 档案为空时返回 null，不产生任何层——未配置项目供应商的会话与改动前逐字节相同。
  */
 export function providerPatchRows(store: ProjectProviderStore): unknown[] | null {
-  const providers = Object.fromEntries(Object.entries(store.providers).map(([id, profile]) => [id, providerProfileValue(profile)]));
-  if (Object.keys(providers).length === 0) return null;
-  const row = { id: projectProviderRowId, name: projectProviderPluginName, config: { providers } };
-  return [{ insert: [row] }, { id: projectProviderRowId, name: projectProviderPluginName, config: { providers } }];
+  const rows = Object.entries(store.providers).map(([id, profile]) => ({
+    id: projectProviderRowPrefix + '-' + id,
+    name: projectProviderPluginName,
+    config: { provider: id, ...providerProfileValue(profile) },
+  }));
+  if (rows.length === 0) return null;
+  // 先 insert 再按 id 配置，语义是「没有就插入、已存在（例如之前导出过）就覆盖」。
+  return [{ insert: rows }, ...rows.map(row => ({ id: row.id, name: row.name, config: row.config }))];
 }
 
 export interface DshRunOptions {
@@ -589,7 +600,6 @@ export async function apply(ctx) {
     { insert: [
       { id: 'subagent-model-selection-settings', name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings' },
       { id: 'cordis-host-runner', name: '@deepseek-ai/dsh-cordis-host-runner' },
-      { id: 'cordis-inspect-providers', name: '@deepseek-ai/dsh-tool-cordis/host' },
       // 注册表在新版只有 default 与 selectedDefault；includeShippedRoot/roots 已删除，由声明行承担预设资产。
       { id: 'agent-preset-registry', name: pathToFileURL(registryModule).href, config: { default: preset } },
       { id: 'fsa-preset-bridge', name: pathToFileURL(bridge).href },
