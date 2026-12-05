@@ -1,5 +1,23 @@
 # 开发交接与执行手册
 
+## 2026-12-06 DSH 0.2.3-alpha.4 与订阅插件 v1.15.1 同步：无需项目代码改动
+
+DSH 从 0.2.3-alpha.3 升级到 0.2.3-alpha.4，订阅插件从 v1.15.0 升到 v1.15.1（profile 的 junction 实际解析到 v1.15.1）。本轮**没有改项目代码**：逐项核对耦合路径、跑体检、真实挂载四个预设并跑全量检查，没有发现需要适配的破坏。
+
+**体检**：`pnpm dsh:doctor` 九条资产路径、八项包解析与迁移平面（22 行顶层 disabled）全部 OK；唯一 FAIL 仍是不变的 sdk profile 不含 web-app bundle（自动作答不需要插件预设）。版本行读到 `sdk 0.2.3-alpha.4 @ C:/Users/A/Documents/deepseek-harness`。
+
+**diff 结论（alpha.3→alpha.4，逐耦合点）**：base bundle 把 `session` 行从 `@deepseek-ai/dsh-session` 改为 `@deepseek-ai/dsh-session-store` 并新增 `session-data-persisted`，sdk-app 与 web-app 增 `typert-loader` 及若干 UI 行；这些均不在本项目导入面，启动补丁消费的 `session-persistence-jsonl`/`storage-json`/`attachment-local` 行仍在且真实启动成功。四份预设 YAML **未变**，迁移平面仍解析出同样的 22 行；注册表、persona、settings 的源码面、`@deepseek-ai/dsh-llm-pi-ai/provider` 子路径与 CLI `bin.js` 入口均未漂移。`llm-pi-ai` 新增 Google/compat 可选字段与 prompt-cache 模式，项目镜像的 `SUPPORTED_THINKING_FORMATS`（11）、`THINKING_LEVELS`（7）、`MODALITIES`（text/image）与新版逐项相同。SDK server 只删掉 `query-activity` 的 closed 早退，项目测试未受影响。
+
+**订阅插件**：v1.15.0 的 changelog 已写明适配 DSH 0.2.3-alpha.4，v1.15.1 只改 Antigravity ACP 用量与 Claude 模型目录；项目实际使用的是 `workbuddy-subscription` 路由，插件在真实启动中完成装载。插件版本不是本轮项目代码的耦合点。
+
+**实测与限制**：完整 `pnpm check` 通过（类型检查、19 题目录一致性、22 个测试文件 290 项、Web 生产构建）；`pnpm dsh:compare --check --provider workbuddy-subscription --model deepseek-v4.1-flash --preset standard --reasoning high --tasks FE-04` 通过（该预检自身模型调用 0）。真实 `runDsh` 在 alpha.4 下逐个挂载 standard/ptc/minimal/cordis，四次 `observedPresets` 均等于请求值，`dshVersion` 均为 0.2.3-alpha.4；但探针用不存在的模型时仍到达了 WorkBuddy 供应商并被 401 拒绝，**没有取得模型回复**，因此该探针只证明预设挂载，不证明路线可用，也不能声称模型调用为 0；`.dsh/skills/dsh-upgrade-sync/SKILL.md` 已同步删掉「真实供应商 + 不存在模型必然在请求前失败」的旧保证。
+
+**本机配置观察**：`discoverDshModels` 读到 29 个供应商，其中 `workbuddy-subscription` 为 0 个模型；本机 `workbuddy-models.json` 的 `enabled` 为 false，而 `.env` 仍选择该供应商与 `deepseek-v4.1-flash`。`--check` 只做本地预检，不会因此失败。这是本机配置/鉴权状态，当前证据不足以归因于 alpha.4；未擅自改 `.env` 或切换供应商。若要进行新的正式作答，需先恢复该线路的启用与凭据，并用实际模型成功请求一次。
+
+**实验语义**：预设文本与迁移平面行都没变，项目侧预设指纹不因本次 DSH 升级改变；但报告逐行记录 DSH 版本，alpha.4 行不能与 alpha.3 行合并比较，新一轮仍用新的 `--experiment-id`。
+
+**未做**：未取得成功的真实模型回复；未重建固定镜像；未改题库或评分；未改 `.env`/供应商配置；WorkBuddy 的 401 未在本轮修复。
+
 ## 2026-11-30 DSH 0.2.3-alpha.3 同步：删除 Host inspect 子路径，pi-ai 供应商改按 provider 行
 
 DSH 从 0.2.3-alpha.2 升级到 0.2.3-alpha.3。本轮**有代码改动**：体检报出一条包解析 FAIL（`@deepseek-ai/dsh-tool-cordis/host`），逐 diff 核对后又发现一处 doctor 看不到的静默漂移——项目供应商档案原本靠「再挂一条 llm-pi-ai 适配器行」注入，新版适配器把 `ctx.piAiProviders` 作为服务提供出去，第二个实例根本挂不上。

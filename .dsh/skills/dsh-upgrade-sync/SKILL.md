@@ -42,7 +42,7 @@ pnpm dsh:compare --check --provider <供应商> --model <模型> --preset standa
 
 `--check` 现在会校验预设挂载前置条件（曾经会在资产缺失时报「预检通过」的假通过），但仍**不启动会话、不调用模型**。要确认预设真能挂载，用真实 `runDsh` 跑一次并看 `observedPresets` 是否等于请求值——**必须是实测，不能推断**。
 
-探针的供应商名必须是本机**真实存在**的：写成不存在的供应商会在 `session/query` 阶段就被 `no adapter registered for provider` 挡掉，`observedPresets` 根本拿不到，探针等于没测挂载。正确写法是真实供应商 + 一个**不存在的模型名** + `reasoningEffort: default`，失败点才会落在预设挂载之后、首个模型请求之前（模型调用 0，`finishReason: error` 是预期结果；对不存在的模型传 `high` 会先在模型能力校验处被拒，同样拿不到 `observedPresets`）。
+探针的供应商名必须是本机**真实存在**的：写成不存在的供应商会在 `session/query` 阶段就被 `no adapter registered for provider` 挡掉，`observedPresets` 根本拿不到，探针等于没测挂载。有效写法是真实供应商 + 一个**不存在的模型名** + `reasoningEffort: default`，并以 `observedPresets` 等于请求值作为挂载判据。但这**不保证**失败停在首个模型请求之前：0.2.3-alpha.4 的 WorkBuddy 路由对不存在的模型仍向供应商发出了请求并返回 401，因此不得据此宣称「模型调用 0」，也不得据此判断路线或模型可用。执行这类探针前要确认允许出网，报告里把「请求已到达供应商但被拒」与「模型成功回复」分开；不要为了避开出网而改用不存在的供应商名，那样拿不到 `observedPresets`。
 
 ## 已知的七个耦合点（历史踩坑，改这里最可能出错）
 

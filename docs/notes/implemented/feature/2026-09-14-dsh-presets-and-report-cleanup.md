@@ -29,6 +29,8 @@ DSH 0.1.7-rc.2 重构了预设机制，本项目按新布局适配：预设资�
 - **pi-ai 供应商改为按路由的 provider 行**：新增 `@deepseek-ai/dsh-llm-pi-ai/provider` 子路径与 `ctx.piAiProviders` 服务（`src/registry.ts`，按「声明在适配器行之后者生效」叠加路由）。适配器把该服务提供出去，cordis 对同名服务第二次 `provide` 抛 `service "piAiProviders" has been registered at …`，因此「再挂一条 `llm-pi-ai` 适配器行承载项目档案」不再是可行做法：项目档案改按每条路由一行 provider 行注入（`providerPatchRows`），适配器行保留自己的 `providers` 字典，`pnpm dsh:doctor` 增补该子路径探针。
 - **注册表与 SDK 的可选化**：注册表 Config 的 `default` 从必填改为可选，缺省时 `resolve/mount` 报 `agent-preset/no-default`（本项目始终显式传 `default`，无行为变化）；SDK server 新增 `startupWaitMs`（默认 0，用于等 MCP 首次连接），`maxTokensAsSuccess` 未变。base bundle 把 `tool-executor-native/ptc` 改名 `tool-registry-native/ptc`、`tool-fs` 去掉 `applyPatch: false`，sdk-app 新增 `mcp-manager` 行，均不在本项目消费面上。
 
+0.2.3-alpha.4 复核同样无需改代码：base bundle 把 `session` 行换成 `@deepseek-ai/dsh-session-store` 并新增 `session-data-persisted`，sdk-app/web-app 增 `typert-loader`/UI 行，均不在本项目导入面；四份预设 YAML 未变，`agentPlaneDisabledRows` 仍解析出 22 行；注册表、persona、settings 源码面、`@deepseek-ai/dsh-llm-pi-ai/provider` 子路径与 CLI 入口未漂移；镜像枚举与新版一致。真实 `runDsh` 四预设 `observedPresets` 全等于请求值；探针到达 WorkBuddy 后被 401 拒绝，因此只证明预设挂载，不证明模型可用。
+
 0.2.2-rc.3 逐项复核仍成立，无需代码改动：迁移平面用同一 `agentPlaneDisabledRows` 对 rc.1/rc.3 两版文本实测解析出完全相同的 22 行（平面文件的变更全在 web 面行与注释）；注册表仅 `session.ts` 注释变化，事件形状与 Config 不变；persona、settings 与枚举所在的 `llm-pi-ai/catalog.ts` 零源码变化；两个适配器保持具名导出；SDK server 的 subagent 归属/恢复语义变化（`parentSessionId` 取自事件、`waitForTreeWork`、拒绝直接恢复 subagent 会话）不在本项目消费面上；CLI `bin.js` 入口不变；vendored cordis 核心无代码变更。
 
 新增预设、单个思考等级与报告输出选项，保留既有 --modes 多思考等级接口。预设和思考等级形成独立组合，固定一个模型，保持各组合分别计分。每个实验使用独占临时根和 RunStore，DSH 会话/存储/附件/新预设输出重定向本次 scratch。最终作答、评分、裁判及分级证据打包 gzip JSON，逐文件和压缩文件回读校验，报告保存成功后才删除临时根。
