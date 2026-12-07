@@ -62,7 +62,7 @@ function result(reason?: string) {
     finalResponse: 'done',
     events: [
       { type: 'agent-preset/selected', data: { agentPreset: 'standard' } },
-      { type: 'assistant/message', data: { message: { source: { provider: 'deepseek-official', model: 'deepseek-v4-flash' } }, usage: { inputTokens: 2, outputTokens: 3 } } },
+      { type: 'assistant/message', data: { message: { content: [{ type: 'reasoning', text: '先检查契约，再改实现。' }], source: { provider: 'deepseek-official', model: 'deepseek-v4-flash' } }, usage: { inputTokens: 2, outputTokens: 3 } } },
       ...reason === undefined ? [] : [{ type: 'turn/end', data: { reason: { kind: reason } } }],
     ],
   };
@@ -84,6 +84,7 @@ describe('DSH automation adapter', () => {
     expect(report.requestedModel.reasoningEffort).toBe('high');
     expect(report.observedRoutes).toEqual([{ provider: 'deepseek-official', model: 'deepseek-v4-flash' }]);
     expect(report.observedPresets).toEqual(['standard']);
+    expect(report.reasoning).toEqual({ characters: 11, blocks: 1, messages: 1, longestBlock: 11 });
     expect(close).toHaveBeenCalledOnce();
     expect(env.BENCH_JUDGE_TOKEN).toBe('judge-secret');
   });
@@ -401,4 +402,3 @@ describe('项目供应商档案作为 launch patch 层注入作答会话', () =>
       } });
   });
 });
-

@@ -63,6 +63,7 @@ it('受控启动已认领的空报告目录可直接使用，非空目录仍被�
 }, 20_000);
 function solverResult(options: DshRunOptions, finishReason = 'completed'): DshRunResult {
   return { finishReason, durationMs: 1, finalResponse: '模拟作答，仅测试编排', usage: null,
+    reasoning: { characters: 0, blocks: 0, messages: 0, longestBlock: 0 },
     requestedModel: { provider: options.provider, model: options.model, reasoningEffort: options.reasoningEffort === 'default' ? null : options.reasoningEffort, maxTokens: options.maxTokens },
     requestedPreset: options.agentPreset ?? 'standard', observedPresets: [options.agentPreset ?? 'standard'], presetFingerprint: 'f'.repeat(64),
     observedRoutes: [], responseModels: [], dshVersion: 'scripted-test-only', runtimeClosed: true, cleanupScope: 'sdk-runtime' };
@@ -109,7 +110,12 @@ it('独立导出、反转重复顺序，模拟作答经真实验证，并保留�
     expect(groups.find(group => group.mode === 'off')!.total).toBeLessThan(100);
     expect(JSON.parse(readFileSync(join(context.options.outputDirectory, 'experiment.json'), 'utf8')).rows).toHaveLength(4);
     expect(JSON.parse(readFileSync(join(context.options.outputDirectory, 'experiment.json'), 'utf8')).settings.workspacePermission).toBe('workspace-write');
-    expect(readFileSync(join(context.options.outputDirectory, 'report.md'), 'utf8')).toContain('工作区权限：workspace-write');
+    const markdown = readFileSync(join(context.options.outputDirectory, 'report.md'), 'utf8');
+    expect(markdown).toContain('工作区权限：workspace-write');
+    expect(markdown).toContain('串行执行');
+    const parallel = structuredClone(report);
+    parallel.settings.concurrency = 4;
+    expect(renderComparison(parallel)).toContain('并发 4 路执行');
     const drifted = structuredClone(report);
     drifted.rows[0]!.evaluation!.environmentKey = 'environment-a'; drifted.rows[1]!.evaluation!.environmentKey = 'environment-b';
     expect(comparisonGroups(drifted).drift).toContain('执行环境或评分规则不一致');
@@ -515,4 +521,3 @@ it('阶段变化回调 onPhase：在跑与已结束都能被面板分辨', async
     ]);
   } finally { context.clean(); }
 }, 30_000);
-

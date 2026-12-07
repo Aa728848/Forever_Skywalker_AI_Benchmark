@@ -377,6 +377,8 @@ export interface DshRunResult {
   finalResponse: string;
   /** 当前 SDK 未公开完整计费汇总；不能把可见消息的 usage 当成总费用。 */
   usage: null;
+  /** 从 assistant/message 的 reasoning 内容块统计；字符数不是 token 用量。 */
+  reasoning: DshReasoningStats;
   /** null 表示未向 DSH 指定思考等级，沿用对应供应商/模型配置。 */
   requestedModel: { provider: string; model: string; reasoningEffort: string | null; maxTokens: number };
   requestedPreset: DshPreset;
@@ -389,6 +391,17 @@ export interface DshRunResult {
   runtimeClosed: true;
   /** SDK close 只证明所拥有的运行时退出；强制退出不能证明脱离的工具进程均退出。 */
   cleanupScope: 'sdk-runtime';
+}
+
+/** 一次作答中 DSH 实际暴露给宿主的思考内容规模；只统计 reasoning 块。 */
+export interface DshReasoningStats {
+  /** Unicode 码点数，不是 UTF-16 长度，也不是 token 数。 */
+  characters: number;
+  blocks: number;
+  /** 含至少一个 reasoning 块的 assistant 消息数。 */
+  messages: number;
+  /** 单个 reasoning 块的最大字符数。 */
+  longestBlock: number;
 }
 
 export interface DshEvent { type: string; data: Record<string, unknown> }
@@ -629,6 +642,30 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** 只读统计：assistant/message 的 reasoning 块是 DSH 已暴露的思考内容，不推断隐藏 token。 */
+function reasoningStats(events: readonly DshEvent[]): DshReasoningStats {
+  let characters = 0;
+  let blocks = 0;
+  let messages = 0;
+  let longestBlock = 0;
+  for (const event of events) {
+    if (event.type !== 'assistant/message') continue;
+    const message = event.data.message;
+    if (!record(message) || !Array.isArray(message.content)) continue;
+    let hasReasoning = false;
+    for (const block of message.content) {
+      if (!record(block) || block.type !== 'reasoning' || typeof block.text !== 'string') continue;
+      const length = [...block.text].length;
+      characters += length;
+      blocks += 1;
+      longestBlock = Math.max(longestBlock, length);
+      hasReasoning = true;
+    }
+    if (hasReasoning) messages += 1;
+  }
+  return { characters, blocks, messages, longestBlock };
+}
+
 function cleanupOwnedScratch(scratch: string): void {
   const absolute = resolve(scratch);
   if (realpathSync(dirname(absolute)) !== realpathSync(tmpdir()) || !basename(absolute).startsWith('fsa-dsh-runtime-')
@@ -756,6 +793,7 @@ export async function runDsh(options: DshRunOptions, dependencies: DshDependenci
   return {
     finishReason: interruption ?? (!confirmed ? 'preset-not-confirmed' : record(reason) && typeof reason.kind === 'string' ? reason.kind : 'missing-turn-end'),
     durationMs: Math.round(performance.now() - started), finalResponse: result?.finalResponse ?? '', usage: null,
+    reasoning: reasoningStats(settledEvents),
     requestedModel: { provider: options.provider, model: options.model, reasoningEffort: launch.reasoningEffort ?? null, maxTokens: options.maxTokens },
     requestedPreset: preset, observedPresets, presetFingerprint: prepared.fingerprint,
     observedRoutes: [...observedRoutes.values()], responseModels: [], dshVersion: installation.version,

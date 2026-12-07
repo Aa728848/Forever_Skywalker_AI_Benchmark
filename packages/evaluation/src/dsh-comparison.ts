@@ -433,6 +433,7 @@ export function comparisonGroups(report: DshComparisonReport) {
 
 export function renderComparison(report: DshComparisonReport): string {
   const { groups, drift } = comparisonGroups(report);
+  const concurrency = report.settings.concurrency ?? 1;
   const number = (value: number | null) => value === null ? '待定' : String(value);
   const cell = (value: string) => value.replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ');
   return [
@@ -455,7 +456,7 @@ export function renderComparison(report: DshComparisonReport): string {
     '| 题目 | DSH 预设 | 思考等级 | 次数 | 作答结束原因 | 验证 | 作答秒数 | 分数 /100 | 运行/尝试 |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...report.rows.map(row => `| ${row.taskId} ${row.taskVersion} | ${row.preset} | ${row.mode} | ${row.repetition} | ${cell(row.error ?? row.solver?.finishReason ?? row.phase)} | ${row.evaluation?.status.classification ?? '未评分'} | ${row.solver ? (row.solver.durationMs / 1000).toFixed(1) : '—'} | ${number(row.evaluation?.status.scoring.total ?? null)} | ${row.evaluation ? `${row.evaluation.status.runId}/${row.evaluation.status.attemptId}` : '—'} |`), '',
-    '作答使用 DSH SDK 会话及明确选择的原始预设；新目录、新会话、固定提示和串行执行。',
+    `作答使用 DSH SDK 会话及明确选择的原始预设；新目录、新会话、固定提示；${concurrency > 1 ? `并发 ${concurrency} 路` : '串行'}执行。`,
     `证据：${report.evidence ? `[${report.evidence.filename}](${report.evidence.filename}) · SHA-256 ${report.evidence.sha256}` : '尚未归档'}。清理：${report.cleanup.state}${report.cleanup.directory ? `（临时目录 ${cell(report.cleanup.directory)}）` : ''}。`,
     '作答秒数含 DSH 启动与回收。usage 缺失保持 null；不根据文本长度估算 Token 或费用。DSH 路由不是供应商实际响应版本，后者未取得。运行时回收范围见每条 solver.cleanupScope；Linux 隔离用于评分。', '',
   ].join('\n');

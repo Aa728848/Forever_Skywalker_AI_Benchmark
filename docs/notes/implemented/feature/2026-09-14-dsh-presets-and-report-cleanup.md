@@ -35,6 +35,8 @@ DSH 0.1.7-rc.2 重构了预设机制，本项目按新布局适配：预设资�
 
 新增预设、单个思考等级与报告输出选项，保留既有 --modes 多思考等级接口。预设和思考等级形成独立组合，固定一个模型，保持各组合分别计分。每个实验使用独占临时根和 RunStore，DSH 会话/存储/附件/新预设输出重定向本次 scratch。最终作答、评分、裁判及分级证据打包 gzip JSON，逐文件和压缩文件回读校验，报告保存成功后才删除临时根。
 
+DSH 适配器从 `assistant/message` 的 `reasoning` 内容块汇总每次作答的 `DshRunResult.reasoning`：`characters`（Unicode 码点数）、`blocks`、`messages` 与 `longestBlock`。这组字段只读，进入 `experiment.json` 的 `rows[].solver.reasoning` 供报告核对，不参与评分；字符数不是 token，`usage` 仍保持 `null`。官方 Markdown 报告按 `settings.concurrency` 写明“串行”或“并发 N 路执行”，不把并发实验误写成串行。
+
 ## Alternatives considered
 
 把工具模式标签改名不能产生四种真实预设；向 SDK 发不支持的初始化字段也无效，因此使用源码明确支持的 preset 作用域组合。删除共享 RunStore 会留下悬空索引，清扫共享 DSH home 会影响原配置和历史会话，因此仅清理带所有权标记的独占临时根。压缩 JSON 使用 Node 内置 zlib，不增加打包依赖。
@@ -58,3 +60,4 @@ DSH 0.1.7-rc.2 重构了预设机制，本项目按新布局适配：预设资�
 - 0.2.3-alpha.3 实测挂载：standard/ptc/minimal/cordis 四条路径在**项目供应商档案非空**的条件下全部 `observedPresets` 等于请求值（模型调用 0）。同一条探针在修复前于 `session/query` 报 `no adapter registered for provider "fsa-probe"`，修复后报 `pi-ai provider "fsa-probe" has no configured model`——证明项目路由确由 provider 行注册，而不是「能启动就算过」。探针要求 `reasoningEffort: default`：对不存在的模型名传 `high` 会在更早的校验处被拒（`does not support reasoning effort`），拿不到 `observedPresets`。
 - 0.2.3-alpha.2 实测挂载：standard/ptc/minimal/cordis 四条路径全部 `observedPresets` 等于请求值、`dshVersion` 为 `0.2.3-alpha.2`（模型调用 0；探针用真实供应商配不存在的**模型**名，失败落在挂载之后、首个模型请求之前。用不存在的供应商名会在 `session/query` 阶段就被 `no adapter registered` 挡掉，拿不到 `observedPresets`，不能用来判断挂载）；`pnpm dsh:compare --check` 通过；完整 `pnpm check` 通过（290 项 vitest 22 文件、类型检查、55 题目录一致性、Web 生产构建）。
 - Windows CLI 首次预检发现 pnpm 的 PowerShell shim 将逗号列表转为空格，已针对性修复列表解析。四预设统一 High、中文“创造”与多题/多思考列表两种命令预检均通过，预检临时目录已自动清理，模型调用0。
+- 2026-12-07 思考统计回归：`packages/evaluation/src/dsh.test.ts` 27 项、`packages/evaluation/src/dsh-comparison.test.ts` 15 项、`apps/api/src/reports.test.ts` 通过，`pnpm typecheck` 通过；真实 qianwen 1017 冒烟与两轮极难题实验均把 `solver.reasoning` 写入 `experiment.json`。

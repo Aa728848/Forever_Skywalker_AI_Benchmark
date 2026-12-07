@@ -63,6 +63,7 @@ async function openApp(root: string) {
 /** 与 @fsa/evaluation 测试相同的脚本化作答：不调用真实模型，只验证落盘产物能被出口读取。 */
 function solverResult(options: DshRunOptions): DshRunResult {
   return { finishReason: 'completed', durationMs: 1, finalResponse: '模拟作答，仅测试只读出口', usage: null,
+    reasoning: { characters: 0, blocks: 0, messages: 0, longestBlock: 0 },
     requestedModel: { provider: options.provider, model: options.model, reasoningEffort: options.reasoningEffort === 'default' ? null : options.reasoningEffort, maxTokens: options.maxTokens },
     requestedPreset: options.agentPreset ?? 'standard', observedPresets: [options.agentPreset ?? 'standard'], presetFingerprint: 'f'.repeat(64),
     observedRoutes: [], responseModels: [], dshVersion: 'scripted-test-only', runtimeClosed: true, cleanupScope: 'sdk-runtime' };
