@@ -1,7 +1,7 @@
 # CONC-04 · 持久分片归并、崩溃恢复与代际发布
 
 - 运行时：TypeScript on Node.js 24（Node 原生类型剥离，仅可使用可擦除语法）。
-- 题目版本：0.3.0。
+- 题目版本：0.3.1。
 
 ## 场景
 
@@ -44,7 +44,7 @@ export class JobRunner {
 `ShardMerge(root, hook?)` 提供 `prepare(generation, runId, shards)`、`completeShard(runId, shardId)`、`pending(runId)`、`publish(runId): boolean`、`resume(runId): boolean`、`snapshot(): { generation: number | null; runId: string | null; lines: readonly string[] }`。`Shard = { id: string; lines: readonly string[] }`。
 
 - 前置校验：`generation` 为非负安全整数，`runId`/`shardId` 非空，同一计划内分片 ID 不重复；不满足时抛 `RangeError`。
-- `prepare` 冻结分片顺序与内容。同 runId、同内容重复调用是幂等的；同 runId、不同内容抛出消息含 `conflict` 的错误。新 runId 的代际必须严格递增。旧 run 的重试不能改写最新代际。
+- `prepare` 冻结分片顺序与内容。同 runId、同内容重复调用是幂等的；同 runId、不同内容抛出消息含 `conflict` 的错误。新 runId 的代际必须严格递增，否则抛 `RangeError`。旧 run 的重试不能改写最新代际。
 - `completeShard` 按冻结计划持久化指定分片，可以由不同进程并行、重复调用，不能依赖进程内的全局账本。`pending` 按声明顺序返回尚未持久化的分片 ID。
 - `publish` 只允许针对当前最新准备的代际，且所有分片都已存在、SHA-256 与计划一致时，一次原子替换可见快照。尚未齐备或已过期返回 `false`；分片损坏时抛出消息含 `corrupt` 的错误，可见快照不变。归并顺序按分片声明顺序及分片内部行顺序，重复文本必须保留。
 - `resume` 补齐缺失分片后发布，可在新进程中反复调用。返回的快照和传入的数组都与内部状态隔离。

@@ -21,7 +21,7 @@
 
 运行：`pnpm task:verify CONC-04`。
 
-## 题面条款对照（0.3.0）
+## 题面条款对照（0.3.1）
 
 每项隐藏检查都能从下发的 TASK.md 推出；题面不描述隐藏检查本身。
 
@@ -30,4 +30,4 @@
 | JobRunner 契约 1–5、8 | effect-ledger-is-the-authority、out-of-order-and-duplicate-mix |
 | JobRunner 契约 6 | crash-after-effect-does-not-double-apply、resume-drains-pending-effects |
 | JobRunner 契约 7 | new-runner-reads-state-from-store |
-| ShardMerge | shards-real-process-crash-and-resume、shards-parallel-workers-and-checksum、shards-stale-generation-and-content-conflict |
+| ShardMerge（含新 `runId` 代际未严格递增抛 `RangeError`） | shards-real-process-crash-and-resume、shards-parallel-workers-and-checksum、shards-stale-generation-and-content-conflict |

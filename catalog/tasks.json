@@ -171,7 +171,7 @@
   },
   {
     "id": "CONC-04",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "title": "持久分片归并、崩溃恢复与代际发布",
     "domain": "异步并发",
     "difficulty": "extreme",
