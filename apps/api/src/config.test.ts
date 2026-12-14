@@ -152,7 +152,7 @@ describe('配置读取（掩码视图）', () => {
     write(join(dshRoot, 'apps', 'cli', 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.1.7-rc.2' }));
     write(join(dshRoot, 'packages', 'sdk', 'client', 'lib', 'index.js'), 'export {};');
     write(join(dshRoot, 'apps', 'cli', 'lib', 'bin.js'), 'export {};');
-    write(join(bundle, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-web-app', dsh: { bundle: { patch: ['./presets/ptc.patch.yml', './presets/standard.patch.yml'] } } }));
+    write(join(bundle, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-web-app', dsh: { bundle: { patch: ['./presets/ptc.patch.yml', './presets/standard.patch.yml', './presets/chat.patch.yml'] } } }));
     const preset = (id: string, order: number) => [
       '- insert:',
       '    - id: preset-' + id,
@@ -165,6 +165,7 @@ describe('配置读取（掩码视图）', () => {
     ].join('\n');
     write(join(bundle, 'presets', 'standard.patch.yml'), preset('standard', 1));
     write(join(bundle, 'presets', 'ptc.patch.yml'), preset('ptc', 2));
+    write(join(bundle, 'presets', 'chat.patch.yml'), preset('chat', 3));
     const app = buildApp(':memory:', { configRoot: root, configEnv: { BENCH_DSH_ROOT: dshRoot, BENCH_DSH_HOME: join(root, 'home'), BENCH_DSH_PROFILE: 'sdk' } });
     try {
       const response = await app.inject('/api/config/models');
@@ -172,6 +173,8 @@ describe('配置读取（掩码视图）', () => {
       const catalog = response.json();
       expect(catalog.presets.map((item: { id: string; order: number }) => [item.id, item.order])).toEqual([['standard', 1], ['ptc', 2]]);
       expect(catalog.presets[0].source).toEqual({ kind: 'bundle', file: join('packages', 'bundle', 'web-app', 'presets', 'standard.patch.yml') });
+      // 0.3.0 的 chat 等非基准预设不提供给页面：发起校验只接受标准、PTC、极简、创造。
+      expect(catalog.presetsWarning).toContain('已隐藏本机 DSH 额外声明的：chat');
       // 响应里不出现绝对安装路径，也不因预设可用而丢掉既有的 models 字段。
       expect(JSON.stringify(catalog)).not.toContain(dshRoot.replace(/\\/g, '\\\\'));
       expect(Array.isArray(catalog.providers)).toBe(true);

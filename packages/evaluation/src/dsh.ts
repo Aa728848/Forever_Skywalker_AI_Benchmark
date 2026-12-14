@@ -596,7 +596,11 @@ export async function apply(ctx) {
     let actual = ctx.agentPresets.composedPreset(agent.ctx);
     if (actual === undefined) actual = ctx.agentPresets.composeFrom(agent.ctx, parent.ctx);
     if (actual !== presetId) throw new Error('DSH Agent preset differs from the requested benchmark preset');
-    if (agent.session.header.agentPreset === undefined) agent.session.append('agent-preset/selected', { agentPreset: actual });
+    // 0.3.0 起 SDK server 在创建会话时自行挂载注册表默认预设并写 session header，日志里不再出现
+    // 选择事件；作答确认读的是 agent-preset/selected 事件，因此这里总是补写一条，header 不一致则拒绝。
+    const recorded = agent.session.header.agentPreset;
+    if (recorded !== undefined && recorded !== actual) throw new Error('DSH Agent preset header differs from the requested benchmark preset');
+    agent.session.append('agent-preset/selected', { agentPreset: actual });
   }, true);
   ctx.provide('fsaPresetReady', true);
 }

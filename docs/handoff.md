@@ -1,5 +1,25 @@
 # 开发交接与执行手册
 
+## 2026-12-14 DSH 0.3.0-rc.2 同步：桥接补写预设选择事件，页面隐藏基准外预设
+
+DSH 从 0.2.3-alpha.4 升级到 0.3.0-rc.2。本轮**有代码改动**：真实 `runDsh` 探针发现预设确认证据消失（`observedPresets: []`、`finishReason: preset-not-confirmed`），因为 0.3.0 的 SDK server 在创建会话时自行按注册表默认预设挂载并把预设写进 session header，不再在日志里留下 `agent-preset/selected` 事件。
+
+**体检**：`pnpm dsh:doctor` 九条资产路径、八项包解析与迁移平面（22 行顶层 disabled）全部 OK；唯一 FAIL 仍是不变的 sdk profile 不含 web-app bundle（自动作答不需要插件预设）。版本行读到 `sdk 0.3.0-rc.2 @ C:/Users/A/Documents/deepseek-harness`。
+
+**改动**（[DSH 预设与报告清理](notes/implemented/feature/2026-09-14-dsh-presets-and-report-cleanup.md)、[启动向导的本地DSH模型目录读取](notes/implemented/feature/2026-09-14-dsh-local-model-catalog.md) 已就地更新）：
+
+- `packages/evaluation/src/dsh.ts`：预设桥接在 `agent/created` 时先核对 session header 的 `agentPreset`（存在且与挂载不一致即报错），再总是追加 `agent-preset/selected`。此前只在 header 为空时追加；0.3.0 会写 header，事件因此缺失，而 `runDsh` 只认这条事件，导致所有作答被判 `preset-not-confirmed`。
+- `apps/api/src/config.ts`：0.3.0 的 web-app bundle 新增 `chat` 预设（order 2），`discoverDshPresets` 会照实列出，但 `validateComparison` 只接受基准四种预设，网页勾选后会在发起时被拒。`presets()` 现在只返回 `dshPresetLabels` 的四种，并在 warning 列出被隐藏的本机声明。
+- `packages/evaluation/src/dsh.test.ts` 与 `apps/api/src/config.test.ts` 增补对应回归断言。
+
+**diff 结论（alpha.4→0.3.0-rc.2）**：SDK server 的会话创建路径增加预设挂载与 `meta.agentPreset`（本轮适配的来源），并移除 `sdk-jsonrpc-server` 的 `workingDirectory` 注入；注册表新增 `agentPresetSelectable` 投影、`agent/status` 时补记选择（仅当日志未记）与 `remoteComposedPreset`，Config 仍只有 `default`/`selectedDefault`，`list()/mount()/composeFrom/composedPreset` 形状不变；base bundle 新增 `working-directory-context`、移除 `agent-loop` 的 `agents: []`；预设 YAML 的 standard 未变，ptc/minimal/cordis 仅 order 递增（chat 插入 order 2）；pi-ai 升到 1.10.0 新增两个 compat 字段与 `google-ai-ultra` 目录项，项目镜像的 `SUPPORTED_THINKING_FORMATS`（11）、`THINKING_LEVELS`（7）、`MODALITIES`（text/image）仍逐项相同；SDK 客户端与 CLI 入口、settings 具名导出、provider 子路径、`model-selection-settings` 子路径均未漂移。`tool-subagent` 的 `environment→host`、`prepareContinuable→continuable` 不在项目消费面。
+
+**实测与限制**：完整 `pnpm check` 通过（类型检查、19 题目录一致性、22 个测试文件 290 项、Web 生产构建）；`pnpm dsh:compare --check --provider workbuddy-subscription --model deepseek-v4.1-flash --preset standard --reasoning high --tasks FE-04` 通过（该预检自身模型调用 0）。真实 `runDsh` 修复前：standard 探针 `observedPresets: []`、`finishReason: preset-not-confirmed`，保留的会话日志 header 已写 `agentPreset: "standard"` 但无选择事件；修复后 standard/ptc/minimal/cordis 四次 `observedPresets` 均等于请求值、`dshVersion: 0.3.0-rc.2`，探针 `finishReason: error`（WorkBuddy 路由未取得回复）。修复前的对照探针用 `kimi-code` + 不存在的模型名，意外收到过模型回复 `probe`，因此那次并非零模型调用；修复后的 WorkBuddy 探针未取得回复，只证明预设挂载，不证明路线或模型可用。
+
+**实验语义**：`ptc`/`minimal`/`cordis` 预设 YAML 的 order 变化使指纹改变（standard 文本未变）；跨版本比较本就不能混用，新一轮用新的 `--experiment-id`。新增 `chat` 预设不在基准范围，页面不提供，报告也没有对应标签。
+
+**未做**：未取得成功的真实模型回复；未重建固定镜像；未改题库、评分、`.env` 或供应商配置；未把 `chat` 加入基准预设。
+
 ## 2026-12-06 DSH 0.2.3-alpha.4 与订阅插件 v1.15.1 同步：无需项目代码改动
 
 DSH 从 0.2.3-alpha.3 升级到 0.2.3-alpha.4，订阅插件从 v1.15.0 升到 v1.15.1（profile 的 junction 实际解析到 v1.15.1）。本轮**没有改项目代码**：逐项核对耦合路径、跑体检、真实挂载四个预设并跑全量检查，没有发现需要适配的破坏。

@@ -47,6 +47,8 @@ discoverDshModels({ dshRoot, dshHome, profile? })
 
 该目录**可直接按文件枚举**，无需启动 DSH 运行时、不联网、不调用模型，与既有目录发现边界一致。枚举只读取文件里的声明，**不验证该预设在本机能否装载**；DSH 另有一条需要在运行期注册的路径（插件把预设声明提交给活动注册表），那条路径不产生文件，本枚举看不到，因此不冒充完整列表。
 
+0.3.0 起 DSH 的 web-app bundle 多声明了一个 `chat` 预设（order 2）。`discoverDshPresets` 仍照实枚举文件里的全部声明，但基准的发起校验只接受 standard/ptc/minimal/cordis（`dshPresetLabels`），所以 `/api/config/models` 的 `presets()` 只返回这四个并过滤掉其余声明，在 `presetsWarning` 末尾列出被隐藏的 id；否则页面会提供勾选、发起时却被 `validateComparison` 拒绝的选项。过滤发生在 API 目录视图，不影响目录发现函数本身，也不改变基准预设集合。
+
 失败必须可诊断（避免静默变空）：worker 的 stderr 保留有界片段，父进程用分类器压成结构性事实再进 warning。
 
 **运行期注册的预设枚举不到**：DSH 另有两条预设来源，只有一条产生可枚举文件。bundle 声明（`presets/*.patch.yml`）是本枚举读取的那条；插件运行期注册（订阅渠道插件的 `dispatch` 即此类）把预设提交给活动注册表，**不写任何被 DSH 读取的文件**，因此本枚举看不到，也不应假装看到。

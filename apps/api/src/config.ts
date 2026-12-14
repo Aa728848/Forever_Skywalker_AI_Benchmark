@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 // apps/api 的 package.json 不在本阶段允许改动清单内，因此按仓库既有先例（apps/api/src/app.test.ts）直接相对导入包源码。
 import { EnvironmentFileConflictError, maskedConfigView, readProjectEnvironment, saveProjectEnvironment, secretKeyPattern, validateConfigPatch, type ConfigFieldError, type MaskedConfigEntry, type ProjectEnvironmentSnapshot } from '../../../packages/config/src/index.ts';
-import { discoverDshModels, discoverDshPresets } from '@fsa/evaluation';
+import { discoverDshModels, discoverDshPresets, dshPresetLabels } from '@fsa/evaluation';
 
 /** 仓库根：apps/api/src/config.ts 上溯三层，与 apps/api/src/reports.ts 的 defaultReportsRoot 同一基准。 */
 export const apiRepositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
@@ -244,7 +244,13 @@ export function createConfigProvider(options: ConfigProviderOptions = {}): Confi
     // discoverDshPresets 自己吞掉所有失败并给出原因；这里再兜一层，保证路由永不因它 500。
     try {
       const catalog = discoverPresets({ dshRoot: dshLocations().dshRoot });
-      return { presets: catalog.presets, warning: catalog.warning ?? '预设来自本地 DSH 声明式 YAML；列表不验证该预设能否在本机装载。' };
+      // 基准只支持这四种预设（发起校验与 runDsh 按同一份标签表解析）。DSH 新增的声明
+      // （例如 0.3.0 的 chat）若原样提供给页面，勾选后会在发起时被 validateComparison 拒绝。
+      const supported = (id: string): boolean => Object.hasOwn(dshPresetLabels, id);
+      const hidden = catalog.presets.filter(preset => !supported(preset.id)).map(preset => preset.id);
+      const base = catalog.warning ?? '预设来自本地 DSH 声明式 YAML；列表不验证该预设能否在本机装载。';
+      const note = hidden.length === 0 ? '' : ' 基准仅支持 ' + Object.keys(dshPresetLabels).join('、') + '；已隐藏本机 DSH 额外声明的：' + hidden.join('、') + '。';
+      return { presets: catalog.presets.filter(preset => supported(preset.id)), warning: base + note };
     } catch (error) {
       return { presets: [], warning: '无法读取本地 DSH 预设目录：' + (error instanceof Error ? error.message : '未知原因') + '；请沿用内置的 standard、ptc、minimal、cordis。' };
     }

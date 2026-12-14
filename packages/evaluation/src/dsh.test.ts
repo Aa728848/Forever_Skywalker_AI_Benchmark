@@ -208,6 +208,10 @@ describe('DSH automation adapter', () => {
       const text = readFileSync(join(options.scratchDirectory!, 'preset-bridge.mjs'), 'utf8');
       expect(text).toContain('await ctx.agentPresets.mount(parent.ctx, presetId)');
       expect(text).toContain("ctx.agentPresets.composeFrom(agent.ctx, parent.ctx)");
+      // 0.3.0 起 SDK server 自己把预设写进 header；选择事件仍必须写入，作答确认才有证据。
+      expect(text).toContain("const recorded = agent.session.header.agentPreset");
+      expect(text).toContain("agent.session.append('agent-preset/selected', { agentPreset: actual })");
+      expect(text).not.toContain("if (agent.session.header.agentPreset === undefined) agent.session.append");
       expect(text).toContain("const presetId = \"cordis\"");
       expect(text).toContain('await ctx.agentPresets.list()');
       expect(launch.dshHome).toBe(options.dshHome);
