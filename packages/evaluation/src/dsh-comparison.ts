@@ -7,7 +7,7 @@ import { readRunStatus, verifySubmission } from '@fsa/executor';
 import { createEnvelope, createRunStore, digestTree, type RunStore } from '@fsa/runs';
 import { exportWorkspace } from '@fsa/tasks';
 import { createEvidenceProvider } from './index.ts';
-import { DshCleanupError, resolveDshWorkspacePermission, runDsh, type DshEvent, type DshPreset, type DshRunOptions, type DshRunResult, type DshWorkspacePermission } from './dsh.ts';
+import { DshCleanupError, dshPresetLabels, resolveDshWorkspacePermission, runDsh, type DshEvent, type DshPreset, type DshRunOptions, type DshRunResult, type DshWorkspacePermission } from './dsh.ts';
 import { inspectRunSelection, summarizeRuns } from './suite.ts';
 import { archiveComparisonEvidence, cleanupComparisonScratch, createComparisonScratch, restoreComparisonEvidence } from './comparison-artifacts.ts';
 
@@ -379,7 +379,8 @@ export function validateComparison(options: DshComparisonOptions): void {
   for (const id of options.taskIds) {
     if (requireTask(id).status === 'designed') throw new Error(`${id} 尚未具备题目包。`);
   }
-  if (options.presets.length < 1 || options.presets.length > 4 || new Set(options.presets).size !== options.presets.length || options.presets.some(preset => !['standard', 'ptc', 'minimal', 'cordis'].includes(preset))) throw new Error('请选择不重复的 DSH 预设：standard、ptc、minimal、cordis。');
+  const availablePresets = Object.keys(dshPresetLabels);
+  if (options.presets.length < 1 || options.presets.length > availablePresets.length || new Set(options.presets).size !== options.presets.length || options.presets.some(preset => !Object.hasOwn(dshPresetLabels, preset))) throw new Error('请选择不重复的 DSH 预设：' + availablePresets.join('、') + '。');
   if (options.modes.length < 1 || options.modes.length > 8 || new Set(options.modes).size !== options.modes.length || options.modes.some(mode => !/^[a-z][a-z0-9-]{0,31}$/.test(mode))) throw new Error('请选择 1–8 个不重复的推理等级标识。');
   if (!Number.isSafeInteger(options.repeats) || options.repeats < 1 || options.repeats > 20) throw new Error('重复次数须为 1–20。');
   if (!Number.isSafeInteger(options.maxTokens) || options.maxTokens < 1) throw new Error('每次请求输出上限须为正整数。');

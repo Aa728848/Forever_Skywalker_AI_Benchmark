@@ -4,8 +4,12 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const dshPresetLabels = { standard: '标准', ptc: 'PTC', minimal: '极简', cordis: '创造' } as const;
+const shippedDshPresetLabels = { standard: '标准', ptc: 'PTC', minimal: '极简', cordis: '创造' } as const;
+/** dsh-chatgpt-subscription 的运行期声明；只有 profile 安装并启用了该插件时才可实际挂载。 */
+const subscriptionDshPresetLabels = { dispatch: '调度模式', reverse: '逆向模式', direct: '直通模式', swarm: '蜂窝模式' } as const;
+export const dshPresetLabels = { ...shippedDshPresetLabels, ...subscriptionDshPresetLabels } as const;
 export type DshPreset = keyof typeof dshPresetLabels;
+export function isShippedDshPreset(preset: DshPreset): boolean { return Object.hasOwn(shippedDshPresetLabels, preset); }
 
 /** DSH file-effect permission modes exposed by its public sandbox-policy profile. */
 export const dshWorkspacePermissionLabels = {
@@ -33,11 +37,12 @@ export function resolveDshWorkspacePermission(value: string): DshWorkspacePermis
 }
 
 export function resolveDshPreset(value: string): DshPreset {
-  const normalized = value.trim().toLowerCase().replace(/模式$/, '').trim();
+  const entered = value.trim().toLowerCase();
+  const normalized = entered.replace(/模式$/, '').trim();
   for (const [id, label] of Object.entries(dshPresetLabels)) {
-    if (normalized === id || normalized === label.toLowerCase()) return id as DshPreset;
+    if (entered === id || entered === label.toLowerCase() || normalized === id || normalized === label.toLowerCase()) return id as DshPreset;
   }
-  throw new Error('DSH 模式必须是 standard/标准、ptc/PTC、minimal/极简、cordis/创造。');
+  throw new Error('DSH 模式必须是 ' + Object.keys(dshPresetLabels).join('、') + ' 或对应中文名称。');
 }
 
 /* ── 项目自己的 pi-ai 供应商档案 ─────────────────────────────────────────────
@@ -50,8 +55,8 @@ export function resolveDshPreset(value: string): DshPreset {
  * launch patch 层拿到这些路由，见 providerPatchRows。
  */
 
-/** 可探测、也可写进档案的 pi-ai 协议；与 DSH 的 supportedProtocols 一致。 */
-export const providerProfileApis = ['openai-completions', 'openai-responses', 'anthropic-messages'] as const;
+/** 项目档案接受的 pi-ai 协议；顺序与取值对齐 DSH 的 supportedProtocols。 */
+export const providerProfileApis = ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai'] as const;
 /** 可用 compat.thinkingFormat 命名的推理方言（镜像 DSH 的 SUPPORTED_THINKING_FORMATS）。 */
 export const providerThinkingFormats = ['openai', 'deepseek', 'openrouter', 'together', 'baseten', 'zai', 'qwen', 'chat-template', 'qwen-chat-template', 'string-thinking', 'ant-ling'] as const;
 /** 可声明的思考等级（镜像 DSH 的 THINKING_LEVELS，按升级顺序）。 */
@@ -467,6 +472,8 @@ export function checkDshPresetAssets(dshRoot: string, presets: readonly DshPrese
   const installation = checkDshInstallation(dshRoot);
   const checked: string[] = [];
   for (const preset of presets) {
+    // 订阅插件预设在 DSH 运行期注册，没有 web-app 补丁资产；是否可挂载由 runDsh 校验。
+    if (!isShippedDshPreset(preset)) continue;
     const path = shippedPresetPatch(preset);
     const absolute = realpathSync(join(installation.dshRoot, path));
     const suffix = relative(installation.dshRoot, absolute);
@@ -552,6 +559,7 @@ function checkPresetPatchText(text: string, preset: DshPreset, path: string): vo
 function preparePreset(
   installation: DshInstallation, preset: DshPreset, scratch: string,
   providerStore: ProjectProviderStore = emptyProviderStore(),
+  runtimeDigest?: string,
 ): { patch: string; presets: string[]; fingerprint: string } {
   // 资产必须在安装目录内：越界或缺失一律拒绝，不用未校验的路径继续启动。
   const readAsset = (path: string): string => {
@@ -564,9 +572,14 @@ function preparePreset(
   const registryModule = readAsset(presetRegistryModule);
   // 预设资产来自随发行版的补丁层：整份文本原样作为第二层补丁交给 DSH 的 --patch，
   // 与 DSH 自己装载它的方式一致，因此不需要（也不能）把它塞回 JSON 补丁。
-  const presetAsset = readAsset(shippedPresetPatch(preset));
-  const presetText = readFileSync(presetAsset, 'utf8');
-  checkPresetPatchText(presetText, preset, presetAsset);
+  let presetText: string | undefined;
+  if (isShippedDshPreset(preset)) {
+    const presetAsset = readAsset(shippedPresetPatch(preset));
+    presetText = readFileSync(presetAsset, 'utf8');
+    checkPresetPatchText(presetText, preset, presetAsset);
+  } else if (runtimeDigest === undefined) {
+    throw new Error('DSH 运行期预设 ' + preset + ' 缺少已安装插件的内容身份。');
+  }
   const web = readFileSync(readAsset('packages/bundle/web-app/cordis.patch.yml'), 'utf8');
   const disabled = agentPlaneDisabledRows(web);
   if (disabled.length === 0) throw new Error('DSH 未提供可识别的 Agent 预设迁移配置；拒绝把 SDK 默认工具标为指定模式。');
@@ -592,6 +605,7 @@ export async function apply(ctx) {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   await ctx.agentPresets.mount(parent.ctx, presetId);
+  // 0.4.0 起第三个参数只接受 EventOptions；布尔 true 不再表示 prepend。
   ctx.on('agent/created', ({ agent }) => {
     let actual = ctx.agentPresets.composedPreset(agent.ctx);
     if (actual === undefined) actual = ctx.agentPresets.composeFrom(agent.ctx, parent.ctx);
@@ -601,12 +615,12 @@ export async function apply(ctx) {
     const recorded = agent.session.header.agentPreset;
     if (recorded !== undefined && recorded !== actual) throw new Error('DSH Agent preset header differs from the requested benchmark preset');
     agent.session.append('agent-preset/selected', { agentPreset: actual });
-  }, true);
+  }, { prepend: true });
   ctx.provide('fsaPresetReady', true);
 }
 `, { encoding: 'utf8', flag: 'wx' });
-  const presetPatch = join(scratch, 'preset.patch.yml');
-  writeFileSync(presetPatch, presetText, { encoding: 'utf8', flag: 'wx' });
+  const presetPatch = presetText === undefined ? undefined : join(scratch, 'preset.patch.yml');
+  if (presetPatch !== undefined && presetText !== undefined) writeFileSync(presetPatch, presetText, { encoding: 'utf8', flag: 'wx' });
   const patch = join(scratch, 'launch.patch.json');
   writeFileSync(patch, JSON.stringify([
     ...disabled.map(id => ({ id, disabled: true })),
@@ -634,10 +648,12 @@ export async function apply(ctx) {
   // 指纹代表本次实际挂载内容：预设声明文本 + 迁移平面让出的宿主行 + 项目供应商层。
   // 少了最后一项，改供应商档案不会改变指纹，两次配置不可比的作答会被当成同一条件。
   // 平面按行 id 计入而不是按注释原文：注释改写不影响会话内容，不该改变指纹。
-  const digest = createHash('sha256').update(presetText).update(JSON.stringify(disabled));
+  const digest = presetText === undefined
+    ? createHash('sha256').update('runtime-preset:' + preset + '\0' + runtimeDigest).update(JSON.stringify(disabled))
+    : createHash('sha256').update(presetText).update(JSON.stringify(disabled));
   if (providerRows !== null) digest.update(JSON.stringify(providerRows));
   return {
-    patch, presets: [presetPatch, ...(providerPatch === undefined ? [] : [providerPatch])],
+    patch, presets: [...(presetPatch === undefined ? [] : [presetPatch]), ...(providerPatch === undefined ? [] : [providerPatch])],
     fingerprint: digest.digest('hex'),
   };
 }
@@ -705,8 +721,14 @@ export async function runDsh(options: DshRunOptions, dependencies: DshDependenci
   // 项目供应商档案：作答会话从这里拿到项目声明的 pi-ai 路由。档案读不出
   // 内容时只降级为不带该层（并留下 issue），绝不因为一个手改错误就拒绝启动会话。
   const providerStore = options.providerStore ?? readProjectProviderStore(projectProviderStorePath).store;
+  let runtimeDigest: string | undefined;
+  if (!isShippedDshPreset(preset)) {
+    const { subscriptionPresetDigest } = await import('./dsh-catalog.ts');
+    runtimeDigest = subscriptionPresetDigest({ dshRoot: installation.dshRoot, dshHome, profile: options.profile ?? 'sdk' }, preset) ?? undefined;
+    if (runtimeDigest === undefined) throw new Error('DSH 运行期预设 ' + preset + ' 未由当前 profile 已安装的 dsh-chatgpt-subscription 声明。');
+  }
   let prepared: ReturnType<typeof preparePreset>;
-  try { prepared = preparePreset(installation, preset, scratch, providerStore); }
+  try { prepared = preparePreset(installation, preset, scratch, providerStore, runtimeDigest); }
   catch (error) { if (ownScratch) cleanupOwnedScratch(scratch); throw error; }
   const launch: DshLaunchOptions = {
     dshBin: installation.cliPath, dshHome, processCwd: workspace, cwd: workspace,

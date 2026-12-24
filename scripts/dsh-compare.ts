@@ -8,7 +8,8 @@ import { repositoryRoot } from '../packages/tasks/src/index.ts';
 import { tasks } from '../packages/catalog/src/index.ts';
 import { probeContainerRuntime, requirePinnedImage } from '../packages/executor/src/index.ts';
 import { createLiveStreamWriter, livePhaseLine, runDshComparison, validateComparison, type DshComparisonOptions } from '../packages/evaluation/src/dsh-comparison.ts';
-import { checkDshInstallation, checkDshPresetAssets, resolveDshPreset, resolveDshWorkspacePermission } from '../packages/evaluation/src/dsh.ts';
+import { checkDshInstallation, checkDshPresetAssets, isShippedDshPreset, resolveDshPreset, resolveDshWorkspacePermission } from '../packages/evaluation/src/dsh.ts';
+import { subscriptionPresetDigest } from '../packages/evaluation/src/dsh-catalog.ts';
 import { cleanupComparisonScratch, createComparisonScratch } from '../packages/evaluation/src/comparison-artifacts.ts';
 import { defaultLeaseTtlMs } from './experiment-supervisor.ts';
 
@@ -161,6 +162,10 @@ try {
     console.log(`DSH ${installation.version}；作答：${options.provider} / ${options.model}；预设 ${options.presets.join('、')}；思考 ${options.modes.join('、')}；共 ${options.taskIds.length * options.presets.length * options.modes.length * options.repeats} 次。`);
     if (values.check) {
       for (const asset of checkDshPresetAssets(options.dshRoot, options.presets)) console.log(`预设资产就绪：${asset}`);
+      for (const preset of options.presets.filter(preset => !isShippedDshPreset(preset))) {
+        if (subscriptionPresetDigest(options, preset) === undefined) throw new Error(`运行期预设 ${preset} 未由当前 profile 已安装的 dsh-chatgpt-subscription 声明。`);
+        console.log(`运行期预设声明就绪：${preset}（由 dsh-chatgpt-subscription 在 DSH 启动时注册）`);
+      }
       console.log('本地预检通过（含预设挂载前置条件）；DSH 供应商连接、认证及实际作答尚未验证。模型调用：0。');
     }
     else {

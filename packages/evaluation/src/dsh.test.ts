@@ -214,6 +214,9 @@ describe('DSH automation adapter', () => {
       expect(text).not.toContain("if (agent.session.header.agentPreset === undefined) agent.session.append");
       expect(text).toContain("const presetId = \"cordis\"");
       expect(text).toContain('await ctx.agentPresets.list()');
+      // 0.4.0 起 ctx.on 不再把布尔 true 当作 prepend；必须使用 EventOptions。
+      expect(text).toContain('  }, { prepend: true });');
+      expect(text).not.toContain('  }, true);');
       expect(launch.dshHome).toBe(options.dshHome);
       return { close: async () => {}, run: async () => ({ ...result('completed'), events: [
         { type: 'agent-preset/selected', data: { agentPreset: 'cordis' } }, ...result('completed').events.slice(1),
@@ -331,6 +334,58 @@ describe('DSH automation adapter', () => {
   });
 });
 
+describe('订阅插件的运行期预设', () => {
+  function installSubscriptionFixture(): string {
+    const plugin = join(options.dshHome, 'profiles', 'sdk', 'node_modules', '@eddyskywalker', 'dsh-chatgpt-subscription');
+    mkdirSync(join(plugin, 'lib'), { recursive: true });
+    writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: '@eddyskywalker/dsh-chatgpt-subscription', version: '2.7.0', type: 'module', main: 'lib/index.js' }));
+    writeFileSync(join(plugin, 'lib', 'index.js'), 'export function apply() {}\n');
+    const preset = join(plugin, 'presets', 'dispatch');
+    mkdirSync(preset, { recursive: true });
+    writeFileSync(join(preset, 'preset.yml'), 'name: 调度模式\ndescription: 测试预设\norder: 5\n');
+    writeFileSync(join(preset, 'agent.cordis.yml'), '- id: persona\n  name: test\n');
+    const profile = join(options.dshHome, 'profiles', 'sdk', 'package.json');
+    mkdirSync(dirname(profile), { recursive: true });
+    writeFileSync(profile, JSON.stringify({ name: 'dsh-profile-sdk', dsh: { profile: { bundles: ['@eddyskywalker/dsh-chatgpt-subscription'] } } }));
+    return preset;
+  }
+
+  it('不追加内置预设资产层，按插件声明挂载，并在插件内容变化时改变指纹', async () => {
+    const preset = installSubscriptionFixture();
+    expect(resolveDshPreset('调度模式')).toBe('dispatch');
+    const launchWith = async (tag: string) => {
+      let patches: string[] = [];
+      let bridge = '';
+      const report = await runDsh({ ...options, agentPreset: 'dispatch', providerStore: emptyProviderStore(), scratchDirectory: join(options.scratchDirectory!, tag) }, {
+        createHarness: launch => {
+          patches = launch.patches;
+          bridge = readFileSync(join(options.scratchDirectory!, tag, 'preset-bridge.mjs'), 'utf8');
+          return { close: async () => {}, run: async () => ({ finalResponse: 'done', events: [
+            { type: 'agent-preset/selected', data: { agentPreset: 'dispatch' } },
+            { type: 'turn/end', data: { reason: { kind: 'completed' } } },
+          ] }) };
+        },
+      });
+      return { report, patches, bridge };
+    };
+    const first = await launchWith('runtime-a');
+    expect(first.patches).toHaveLength(1);
+    expect(existsSync(join(options.scratchDirectory!, 'runtime-a', 'preset.patch.yml'))).toBe(false);
+    expect(first.bridge).toContain('const presetId = "dispatch"');
+    expect(first.report).toMatchObject({ requestedPreset: 'dispatch', observedPresets: ['dispatch'], finishReason: 'completed' });
+    expect(first.report.presetFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    writeFileSync(join(preset, 'preset.yml'), 'name: 调度模式\ndescription: 已修改\norder: 5\n');
+    const second = await launchWith('runtime-b');
+    expect(second.report.presetFingerprint).not.toBe(first.report.presetFingerprint);
+  });
+
+  it('订阅插件未安装时在创建运行时前明确拒绝', async () => {
+    const createHarness = vi.fn();
+    await expect(runDsh({ ...options, agentPreset: 'swarm' }, { createHarness })).rejects.toThrow('未由当前 profile 已安装的 dsh-chatgpt-subscription 声明');
+    expect(createHarness).not.toHaveBeenCalled();
+  });
+});
+
 describe('项目供应商档案作为 launch patch 层注入作答会话', () => {
   // 回归（S2）：网页配好的供应商必须**真的**能被作答会话解析到。档案层排在
   // --patch 顺序的最后，因此项目档案与 profile 补丁层冲突时以项目档案为准；
@@ -350,6 +405,15 @@ describe('项目供应商档案作为 launch patch 层注入作答会话', () =>
       models: [{ id: 'project-model', name: 'Project', contextWindow: 131072, maxTokens: 8192, input: ['text', 'image'],
         reasoningEfforts: { off: null, low: 'low' } }],
     },
+  });
+
+  it('接受 DSH 当前支持的 google-generative-ai 协议并保留其标识', () => {
+    const { profile, errors } = validateProviderProfile('gemini-gw', {
+      id: 'gemini-gw', api: 'google-generative-ai', baseURL: 'https://project.invalid/v1',
+      models: [{ id: 'gemini-probe', reasoningEfforts: false }],
+    });
+    expect(errors).toEqual([]);
+    expect(profile?.api).toBe('google-generative-ai');
   });
 
   it('把项目档案写成一个额外补丁层，并计入指纹', async () => {

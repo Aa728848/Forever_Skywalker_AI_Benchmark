@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createServer } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { discoverDshModels, discoverDshPresets, mergeProjectProviders, profilePluginSpecifiers } from './dsh-catalog.ts';
+import { discoverDshModels, discoverDshPresets, mergeProjectProviders, profilePluginSpecifiers, subscriptionPresetDigest } from './dsh-catalog.ts';
 import { emptyProviderStore, validateProviderProfile, type ProjectProviderStore } from './dsh.ts';
 
 /** 仓库根：用来读本机的 .env（测试进程不自动加载它）。 */
@@ -614,5 +614,34 @@ describe('本地 DSH 预设枚举', () => {
     expect(result.presets.map(preset => preset.id)).toEqual(['standard']);
     expect(readFileSync(credentials, 'utf8')).toBe('private-test-value');
     expect(JSON.stringify(result)).not.toContain('private-test-value');
+  });
+
+  it('在给出 profile 时附带订阅插件的运行期预设，并在声明内容变化时改变摘要', () => {
+    writeBundleManifest(['./presets/standard.patch.yml']);
+    writePresetFile('standard.patch.yml', presetYaml('standard', 1));
+    const plugin = join(dshHome, 'profiles', 'sdk', 'node_modules', '@eddyskywalker', 'dsh-chatgpt-subscription');
+    mkdirSync(join(plugin, 'lib'), { recursive: true });
+    writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: '@eddyskywalker/dsh-chatgpt-subscription', version: '2.7.0', type: 'module', main: 'lib/index.js' }));
+    writeFileSync(join(plugin, 'lib', 'index.js'), 'export function apply() {}\n');
+    for (const [id, name, order] of [['dispatch', '调度模式', 5], ['reverse', '逆向模式', 6], ['direct', '直通模式', 8], ['swarm', '蜂窝模式', 7]] as const) {
+      const directory = join(plugin, 'presets', id);
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, 'preset.yml'), `name: ${name}\ndescription: 测试预设\norder: ${order}\n`);
+      writeFileSync(join(directory, 'agent.cordis.yml'), '- id: persona\n  name: test\n');
+    }
+    writeProfile('sdk', ['@deepseek-ai/dsh-base', '@eddyskywalker/dsh-chatgpt-subscription']);
+    // 仅传 dshRoot 的旧调用不会扫描 home；给出 profile 时才列出实际安装插件的声明。
+    expect(discoverDshPresets({ dshRoot }).presets.map(preset => preset.id)).toEqual(['standard']);
+    const options = { dshRoot, dshHome, profile: 'sdk' };
+    const catalog = discoverDshPresets(options);
+    expect(catalog.presets.map(preset => [preset.id, preset.order])).toEqual([['standard', 1], ['dispatch', 5], ['reverse', 6], ['swarm', 7], ['direct', 8]]);
+    expect(catalog.presets.find(preset => preset.id === 'dispatch')).toMatchObject({ name: '调度模式', source: { kind: 'plugin', package: '@eddyskywalker/dsh-chatgpt-subscription' } });
+    expect(catalog.warning).toContain('以实际 DSH 运行时为准');
+    expect(JSON.stringify(catalog)).not.toContain(dshRoot);
+    expect(subscriptionPresetDigest(options, 'dispatch')).toMatch(/^[a-f0-9]{64}$/);
+    const before = subscriptionPresetDigest(options, 'dispatch');
+    writeFileSync(join(plugin, 'presets', 'dispatch', 'preset.yml'), 'name: 调度模式\ndescription: 已修改\norder: 5\n');
+    expect(subscriptionPresetDigest(options, 'dispatch')).not.toBe(before);
+    expect(subscriptionPresetDigest(options, 'chat')).toBeUndefined();
   });
 });

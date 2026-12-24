@@ -1,5 +1,21 @@
 # 开发交接与执行手册
 
+## 2026-12-25 DSH 0.4.0-alpha.1 同步与订阅插件预设接入
+
+项目记录从 DSH 0.3.0-rc.2 同步到本机 `BENCH_DSH_ROOT` 的 **0.4.0-alpha.1**（本机 checkout 的 `origin/master` 与该版本 tag；npm `latest` 标签仍是较旧的 0.3.0-rc.4，本次以已安装源码 alpha 版为准，没有降级）。本轮有代码改动。
+
+**体检与迁移核对**：`pnpm dsh:doctor` 的资产/包解析仍全部通过，唯一条目仍是 `sdk` profile 不含 web-app bundle 的预期提示；迁移平面为 20 行顶层 disabled（移除了 `workflow-ptc`、`tool-workflow` 两行）。核对了 rc2、rc3、rc4、0.4.0-alpha.1 的升级说明；项目不监听 `agent/request-error`、不使用旧 `session/page`、不再导入 `agent-tool-presentation`、不直接调用 Agent 工厂，因此这些迁移不适用。
+
+**改动（[DSH 原始预设选择与报告后清理](notes/implemented/feature/2026-09-14-dsh-presets-and-report-cleanup.md) 已更新，预设目录规则见[本地 DSH 模型目录读取](notes/implemented/feature/2026-09-14-dsh-local-model-catalog.md)）**：
+
+- `packages/evaluation/src/dsh.ts` 的预设桥接把 `ctx.on(..., true)` 改为 `ctx.on(..., { prepend: true })`；0.4.0 的 Cordis 不再把布尔值当 `prepend`。项目接受的供应商协议表补上 DSH 当前 `supportedProtocols` 的 `google-generative-ai`。
+- 预设标签表在标准/PTC/极简/创造之外纳入 `dispatch`、`reverse`、`direct`、`swarm`，并用 `isShippedDshPreset` 区分内置与运行期实现。内置四种仍直接把 DSH 随包 YAML 作为 launch patch 层；订阅插件四种不追加不存在的 web-app YAML，由 profile 内已安装的 `@eddyskywalker/dsh-chatgpt-subscription` 在 DSH 启动时注册后，经同一桥接 `agentPresets.mount`。运行期预设指纹包含插件 package.json、两份预设声明/组成文件、运行入口与迁移平面行；插件未安装会在创建运行时前明确拒绝。
+- `packages/evaluation/src/dsh-catalog.ts` 在给出 `dshHome`/`profile` 时额外读取已安装订阅插件的 `presets/<id>/preset.yml` 元数据，来源标为 `plugin`，并导出 `subscriptionPresetDigest`。API `/api/config/models`、`validateComparison`、比较报告的预设类型和交互向导均已接受这四种运行期预设；`chat` 仍隐藏，CLI `--check` 会静态核对订阅插件声明，不启动模型。
+
+**实测与验收**：完整 `pnpm check` 通过（22 个测试文件 294 项、类型、目录、Web 构建）；`pnpm test:e2e` 14/14；`pnpm dsh:compare --check --provider workbuddy-subscription --model deepseek-v4.1-flash --presets standard,ptc,minimal,cordis,dispatch,reverse,direct,swarm --reasoning high --tasks FE-04` 通过，模型调用 0。真实 `runDsh` + 本地假 SSE（无外部模型请求）：standard/ptc/minimal/cordis/dispatch/reverse/direct/swarm 全部 `completed`、`observedPresets` 等于请求值；模型请求携带工具数依次为 39/1/16/39/4/4/2/4。另以本机真实 WorkBuddy 路由配不存在的模型验证内置四预设均返回 `observedPresets` 对应值（`finishReason: error`，不证明路线可用）。
+
+**实验语义**：DSH 新版重新生成三份预设（standard/ptc/cordis）为扁平子代理行并加 `progress-updates`，移除 workflow/Ralph；迁移平面行数也变化，所以内置预设指纹全部改变；不要把升级前报告与新版合并，继续用新的 `--experiment-id`。运行期预设有独立内容摘要；`chat` 仍不是基准可选项。
+
 ## 2026-12-14 DSH 0.3.0-rc.2 同步：桥接补写预设选择事件，页面隐藏基准外预设
 
 DSH 从 0.2.3-alpha.4 升级到 0.3.0-rc.2。本轮**有代码改动**：真实 `runDsh` 探针发现预设确认证据消失（`observedPresets: []`、`finishReason: preset-not-confirmed`），因为 0.3.0 的 SDK server 在创建会话时自行按注册表默认预设挂载并把预设写进 session header，不再在日志里留下 `agent-preset/selected` 事件。

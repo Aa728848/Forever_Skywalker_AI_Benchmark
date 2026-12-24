@@ -243,13 +243,14 @@ export function createConfigProvider(options: ConfigProviderOptions = {}): Confi
   const presets = (): PresetCatalogView => {
     // discoverDshPresets 自己吞掉所有失败并给出原因；这里再兜一层，保证路由永不因它 500。
     try {
-      const catalog = discoverPresets({ dshRoot: dshLocations().dshRoot });
-      // 基准只支持这四种预设（发起校验与 runDsh 按同一份标签表解析）。DSH 新增的声明
+      const { dshRoot, dshHome, profile } = dshLocations();
+      const catalog = discoverPresets({ dshRoot, dshHome, profile });
+      // 标签表只收录内置四种与订阅插件声明的运行期预设。DSH 新增的其它声明
       // （例如 0.3.0 的 chat）若原样提供给页面，勾选后会在发起时被 validateComparison 拒绝。
       const supported = (id: string): boolean => Object.hasOwn(dshPresetLabels, id);
       const hidden = catalog.presets.filter(preset => !supported(preset.id)).map(preset => preset.id);
       const base = catalog.warning ?? '预设来自本地 DSH 声明式 YAML；列表不验证该预设能否在本机装载。';
-      const note = hidden.length === 0 ? '' : ' 基准仅支持 ' + Object.keys(dshPresetLabels).join('、') + '；已隐藏本机 DSH 额外声明的：' + hidden.join('、') + '。';
+      const note = hidden.length === 0 ? '' : ' 页面不提供本机 DSH 额外声明的：' + hidden.join('、') + '。';
       return { presets: catalog.presets.filter(preset => supported(preset.id)), warning: base + note };
     } catch (error) {
       return { presets: [], warning: '无法读取本地 DSH 预设目录：' + (error instanceof Error ? error.message : '未知原因') + '；请沿用内置的 standard、ptc、minimal、cordis。' };

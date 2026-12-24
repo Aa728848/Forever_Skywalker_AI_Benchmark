@@ -45,13 +45,13 @@ discoverDshModels({ dshRoot, dshHome, profile? })
 
 网页「配置」与「发起测评」此前把 standard/ptc/minimal/cordis 写死在组件里，无法反映本机实际安装。目录发现扩出一个只读预设枚举：读 `<dshRoot>/packages/bundle/web-app/presets/*.patch.yml`，解析每个 patch 里 `@deepseek-ai/dsh-agent-preset` 声明的 id/name/order，按 order 排序返回，并带相对安装目录的来源（不回传绝对路径）。目录不存在或全部解析失败时返回空列表与原因，由前端回退到内置四项并显示原因。
 
-该目录**可直接按文件枚举**，无需启动 DSH 运行时、不联网、不调用模型，与既有目录发现边界一致。枚举只读取文件里的声明，**不验证该预设在本机能否装载**；DSH 另有一条需要在运行期注册的路径（插件把预设声明提交给活动注册表），那条路径不产生文件，本枚举看不到，因此不冒充完整列表。
+该目录**可直接按文件枚举**，无需启动 DSH 运行时、不联网、不调用模型，与既有目录发现边界一致。枚举只读取文件里的声明，**不验证该预设在本机能否装载**。DSH 另一条路径由插件在运行期注册；2026-12-25 起，调用方给出 `dshHome`/`profile` 时还会读取当前 profile 已安装的 `@eddyskywalker/dsh-chatgpt-subscription` 随包 `presets/<id>/preset.yml` 元数据（来源 `plugin`），但不启动 DSH，所以仍以运行时实际注册结果为最终依据。
 
-0.3.0 起 DSH 的 web-app bundle 多声明了一个 `chat` 预设（order 2）。`discoverDshPresets` 仍照实枚举文件里的全部声明，但基准的发起校验只接受 standard/ptc/minimal/cordis（`dshPresetLabels`），所以 `/api/config/models` 的 `presets()` 只返回这四个并过滤掉其余声明，在 `presetsWarning` 末尾列出被隐藏的 id；否则页面会提供勾选、发起时却被 `validateComparison` 拒绝的选项。过滤发生在 API 目录视图，不影响目录发现函数本身，也不改变基准预设集合。
+0.3.0 起 DSH 的 web-app bundle 多声明了一个 `chat` 预设（order 2）。`discoverDshPresets` 仍照实枚举文件里的全部声明，但发起校验只接受 `dshPresetLabels` 内的预设：内置 standard/ptc/minimal/cordis，以及用户要求接入的订阅插件 dispatch/reverse/direct/swarm。`/api/config/models` 的 `presets()` 只返回这些 id 并过滤其它声明（例如 `chat`），在 `presetsWarning` 末尾列出被隐藏的 id；否则页面会提供勾选、发起时却被 `validateComparison` 拒绝的选项。
 
 失败必须可诊断（避免静默变空）：worker 的 stderr 保留有界片段，父进程用分类器压成结构性事实再进 warning。
 
-**运行期注册的预设枚举不到**：DSH 另有两条预设来源，只有一条产生可枚举文件。bundle 声明（`presets/*.patch.yml`）是本枚举读取的那条；插件运行期注册（订阅渠道插件的 `dispatch` 即此类）把预设提交给活动注册表，**不写任何被 DSH 读取的文件**，因此本枚举看不到，也不应假装看到。
+**运行期预设按已安装插件声明枚举**：订阅插件仍通过活动注册表的 `register` 注册 `dispatch`/`reverse`/`direct`/`swarm`，不写 DSH 会读取的预设文件。项目不冒充 DSH 原目录读到了它们，而是额外定位 profile bundle 所解析的本地插件包，读取随包元数据用于选择与展示，来源明确标为 `plugin`。真正的挂载由 `runDsh` 让插件完成注册后经 `agentPresets.mount` 进行；插件缺失时在启动运行时前拒绝，声明摘要包含预设元数据、组成文件与运行入口。
 
 实测该插件在两种 profile 组合下的行为（真实插件、`apply()` 调用、临时 home）：
 

@@ -17,11 +17,12 @@ const catalog = { warning: null, providers: [
   { id: 'gateway-a', name: 'A', models: [{ id: 'same-model', name: '同名模型', reasoningEfforts: [] }] },
   { id: 'gateway-b', name: 'B', models: [{ id: 'same-model', name: '同名模型', reasoningEfforts: ['off', 'high'] }] },
 ] };
+const bundledPresets = { warning: null, presets: ['standard', 'ptc', 'minimal', 'cordis'].map((id, index) => ({ id, name: null, order: index + 1, source: { kind: 'bundle' as const, file: id + '.patch.yml' } })) };
 
 it('供应商限定模型与推理能力，多选组合计数和路径原样传参，默认只预检', async () => {
   const outputPath = "reports/含空格 & '引号' $(never-run)";
   const context = terminal(['dsh', 'gateway-b', '', 'same-model', 'all', 'high,off', '2', 'level', 'hard,extreme', '2', '15', '2048', 'no', outputPath, '']);
-  const plan = await selectLaunchPlan(context.io, {}, async () => catalog);
+  const plan = await selectLaunchPlan(context.io, {}, async () => catalog, () => bundledPresets);
   expect(plan?.command).toBe('dsh:compare');
   const args = plan!.args;
   expect(args.slice(0, 8)).toEqual(['--provider', 'gateway-b', '--model', 'same-model', '--presets', 'standard,ptc,minimal,cordis', '--modes', 'high,off']);
@@ -36,7 +37,7 @@ it('供应商限定模型与推理能力，多选组合计数和路径原样传�
 
 it('没有等级声明时不会继承另一供应商同名模型能力或不支持的.env等级', async () => {
   const context = terminal(['dsh', 'gateway-a', '', 'same-model', '', '', '', '', '', '', '', '', '', 'run']);
-  const plan = await selectLaunchPlan(context.io, { BENCH_DSH_REASONING_EFFORT: 'off,high' }, async () => catalog);
+  const plan = await selectLaunchPlan(context.io, { BENCH_DSH_REASONING_EFFORT: 'off,high' }, async () => catalog, () => bundledPresets);
   expect(plan!.args[plan!.args.indexOf('--modes') + 1]).toBe('default');
   expect(plan!.args).not.toContain('--check');
   expect(context.output.join('\n')).toContain('未取得该模型的思考等级声明');
@@ -44,7 +45,7 @@ it('没有等级声明时不会继承另一供应商同名模型能力或不支�
 
 it('目录读取失败可手工输入，错误等级和预算必须重新选择', async () => {
   const context = terminal(['dsh', '', 'custom', 'model-id', 'standard', '__manual__', 'not valid!', 'high,high', '2', 'smoke', '0', '21', '3', '1.5', '10', '-1', '4096', 'yes', 'reports', 'check']);
-  const plan = await selectLaunchPlan(context.io, {}, async () => ({ providers: [], warning: '未读到目录，请手工填写。' }));
+  const plan = await selectLaunchPlan(context.io, {}, async () => ({ providers: [], warning: '未读到目录，请手工填写。' }), () => bundledPresets);
   expect(plan!.args.slice(0, 8)).toEqual(['--provider', 'custom', '--model', 'model-id', '--presets', 'standard', '--modes', 'high']);
   expect(plan!.args[plan!.args.indexOf('--repeat') + 1]).toBe('3');
   expect(plan!.args[plan!.args.indexOf('--minutes') + 1]).toBe('10');

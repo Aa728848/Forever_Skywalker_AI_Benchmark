@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -359,12 +360,12 @@ export interface DshCatalogPreset {
   /** 声明里的展示名；声明未写时为 null，由调用方回退到内置中文标签。 */
   name: string | null;
   order: number;
-  /** 相对 DSH 安装目录的补丁文件；不回传绝对路径。 */
-  source: { kind: 'bundle'; file: string };
+  /** 相对 DSH 安装目录或插件包的声明文件；不回传绝对路径。 */
+  source: { kind: 'bundle'; file: string } | { kind: 'plugin'; package: string; file: string };
 }
 
 export interface DshPresetCatalog { presets: DshCatalogPreset[]; warning: string | null }
-export interface DshPresetOptions { dshRoot: string }
+export interface DshPresetOptions { dshRoot: string; dshHome?: string; profile?: string }
 
 const presetFallback = '无法读取本地 DSH 预设目录；请沿用内置的 standard、ptc、minimal、cordis。';
 const presetScopeNotice = '预设来自本地 DSH 安装自带的声明式 YAML（web-app bundle 的 presets/*.patch.yml），按声明顺序排列；只读取文件，不启动 DSH、不联网、不调用模型，也不验证该预设在本机能否装载。';
@@ -579,15 +580,106 @@ function presetPatchFiles(dshRoot: string, bundleDirectory: string): { file: str
   return files;
 }
 
+const subscriptionPresetPackage = '@eddyskywalker/dsh-chatgpt-subscription';
+
+/** Locate the installed subscription plugin through the same profile bundles DSH loads. */
+function installedSubscriptionPackage(options: DshPresetOptions): { root: string; entry: string } | undefined {
+  if (options.dshHome === undefined || options.dshHome.trim() === '') return undefined;
+  try {
+    const dshRoot = checkDshInstallation(options.dshRoot).dshRoot;
+    const specifier = profilePluginSpecifiers(dshRoot, options.dshHome, options.profile ?? 'sdk').plugins
+      .find(plugin => plugin.id === subscriptionPresetPackage)?.specifier;
+    if (specifier === undefined) return undefined;
+    const entry = realpathSync(fileURLToPath(specifier));
+    let directory = dirname(entry);
+    for (let depth = 0; depth < 12; depth += 1) {
+      try {
+        const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as { name?: unknown };
+        if (manifest.name === subscriptionPresetPackage) return { root: realpathSync(directory), entry };
+      } catch { /* keep walking to the package root */ }
+      const parent = dirname(directory);
+      if (parent === directory) break;
+      directory = parent;
+    }
+  } catch { /* an unreadable profile is simply not a usable preset source */ }
+  return undefined;
+}
+
+function insideDirectory(root: string, candidate: string): boolean {
+  const suffix = relative(root, candidate);
+  return suffix !== '' && !suffix.startsWith('..') && !isAbsolute(suffix);
+}
+
+function pluginPresetMetadata(text: string): { name: string | null; order: number | null } {
+  const rows = patchRows(text);
+  if (rows.length === 0) throw new PresetParseError('文件为空');
+  const parsed = parseBlock(rows, 0, 0);
+  if (parsed.next !== rows.length || typeof parsed.value !== 'object' || parsed.value === null || Array.isArray(parsed.value)) {
+    throw new PresetParseError('预设元数据不是完整映射');
+  }
+  const value = parsed.value as Record<string, unknown>;
+  const name = typeof value.name === 'string' && value.name.trim() !== '' ? value.name.trim().slice(0, 64) : null;
+  const order = typeof value.order === 'number' && Number.isSafeInteger(value.order) ? value.order : null;
+  return { name, order };
+}
+
+/** Read the subscription plugin's bundled metadata; registration still belongs to the live DSH runtime. */
+function installedPluginPresets(options: DshPresetOptions): { presets: DshCatalogPreset[]; skipped: string[] } {
+  const presets: DshCatalogPreset[] = [];
+  const skipped: string[] = [];
+  const installed = installedSubscriptionPackage(options);
+  if (installed === undefined) return { presets, skipped };
+  const directory = join(installed.root, 'presets');
+  if (!existsSync(directory) || !statSync(directory).isDirectory()) return { presets, skipped };
+  let entries: string[];
+  try { entries = readdirSync(directory).sort((left, right) => left.localeCompare(right)); } catch { return { presets, skipped }; }
+  for (const id of entries) {
+    if (presets.length >= maxPresetFiles) break;
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) continue;
+    try {
+      const file = realpathSync(join(directory, id, 'preset.yml'));
+      if (!insideDirectory(installed.root, file) || !statSync(file).isFile()) throw new PresetParseError('预设元数据越出插件目录');
+      if (statSync(file).size > maxPresetBytes) throw new PresetParseError('文件超过 ' + Math.round(maxPresetBytes / 1024) + ' KB 上限');
+      const metadata = pluginPresetMetadata(readFileSync(file, 'utf8'));
+      presets.push({ id, name: metadata.name, order: metadata.order ?? presets.length + 1, source: { kind: 'plugin', package: subscriptionPresetPackage, file: relative(installed.root, file) } });
+    } catch (error) {
+      skipped.push('presets/' + id + '/preset.yml（' + (error instanceof Error ? error.message : '未知原因') + '）');
+    }
+  }
+  return { presets, skipped };
+}
+
+/** Hash the installed plugin's shipped declaration plus its runtime entry; null means the plugin/preset is absent. */
+export function subscriptionPresetDigest(options: DshPresetOptions, presetId: string): string | undefined {
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(presetId)) return undefined;
+  try {
+    const installed = installedSubscriptionPackage(options);
+    if (installed === undefined) return undefined;
+    const files = [join(installed.root, 'package.json'), join(installed.root, 'presets', presetId, 'preset.yml'), join(installed.root, 'presets', presetId, 'agent.cordis.yml'), installed.entry];
+    const digest = createHash('sha256');
+    const seen = new Set<string>();
+    for (const file of files) {
+      const real = realpathSync(file);
+      if (!insideDirectory(installed.root, real) || !statSync(real).isFile()) return undefined;
+      if (seen.has(real)) continue;
+      seen.add(real);
+      digest.update(relative(installed.root, real).split(sep).join('/')).update('\0').update(readFileSync(real)).update('\0');
+    }
+    return digest.digest('hex');
+  } catch { return undefined; }
+}
+
 /**
- * 枚举本地 DSH 安装的 Agent 预设：只读 web-app bundle 的声明式补丁层，
- * 不启动 DSH CLI/profile、不联网、不调用模型；失败时返回空列表与可读原因。
+ * 枚举本地 DSH 安装的 Agent 预设：读取 web-app bundle 的声明式补丁层，并在给出
+ * profile 位置时附带已安装订阅插件随包声明的运行期预设元数据；不启动 DSH CLI/profile、
+ * 不联网、不调用模型。实际注册和可挂载性仍由 DSH 运行时决定。
  */
 export function discoverDshPresets(options: DshPresetOptions): DshPresetCatalog {
   try {
     const { dshRoot } = checkDshInstallation(options.dshRoot);
     const files = presetPatchFiles(dshRoot, join(dshRoot, 'packages', 'bundle', 'web-app'));
-    if (files.length === 0) {
+    const installed = installedPluginPresets({ ...options, dshRoot });
+    if (files.length === 0 && installed.presets.length === 0) {
       return { presets: [], warning: '当前 DSH 安装没有声明式预设补丁层（packages/bundle/web-app 下既无清单声明也无 presets/*.patch.yml）；请沿用内置的 standard、ptc、minimal、cordis。' };
     }
     const presets = new Map<string, DshCatalogPreset>();
@@ -606,12 +698,17 @@ export function discoverDshPresets(options: DshPresetOptions): DshPresetCatalog 
         skipped.push(name + '（' + (error instanceof Error ? error.message : '未知原因') + '）');
       }
     }
+    // Bundle declarations are authoritative when an id exists in both places.
+    for (const preset of installed.presets) if (!presets.has(preset.id)) presets.set(preset.id, preset);
+    skipped.push(...installed.skipped);
     const listed = [...presets.values()].sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
     if (listed.length === 0) {
       const detail = skipped.length === 0 ? '补丁层里没有预设声明' : '有 ' + skipped.length + ' 个文件未能解析：' + skipped.join('；');
       return { presets: [], warning: '未能从本地 DSH 安装读出预设（' + detail + '）；请沿用内置的 standard、ptc、minimal、cordis。' };
     }
-    const warning = presetScopeNotice + (skipped.length === 0 ? '' : ' 有 ' + skipped.length + ' 个文件未能解析：' + skipped.join('；') + '。');
+    const base = files.length === 0 ? '预设来自当前 profile 已安装的订阅插件随包声明的运行期预设。' : presetScopeNotice;
+    const pluginNotice = installed.presets.length === 0 ? '' : ' 另含订阅插件随包声明的运行期预设；注册与挂载以实际 DSH 运行时为准。';
+    const warning = base + pluginNotice + (skipped.length === 0 ? '' : ' 有 ' + skipped.length + ' 个文件未能解析：' + skipped.join('；') + '。');
     return { presets: listed, warning };
   } catch {
     return { presets: [], warning: presetFallback };

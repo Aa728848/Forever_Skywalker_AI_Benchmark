@@ -7,7 +7,7 @@ import type { EvidenceProvider } from '@fsa/executor';
 import { measureVerificationCost } from './benchmark.ts';
 export { discoverDshModels, discoverDshPresets, mergeProjectProviders, profilePluginSpecifiers, type DshCatalogProvider, type DshCatalogSource, type DshModelCatalog } from './dsh-catalog.ts';
 export {
-  dshPresetLabels, dshWorkspacePermissionLabels, emptyProviderStore, projectProviderRowPrefix, projectProviderStorePath,
+  dshPresetLabels, dshWorkspacePermissionLabels, emptyProviderStore, isShippedDshPreset, projectProviderRowPrefix, projectProviderStorePath,
   providerInputModalities, providerPatchRows, providerProfileApis, providerProfileValue, providerThinkingFormats,
   providerThinkingLevels, readProjectProviderStore, resolveDshPreset, resolveDshWorkspacePermission,
   validateProviderProfile, writeProjectProviderStore,

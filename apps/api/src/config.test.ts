@@ -173,8 +173,8 @@ describe('配置读取（掩码视图）', () => {
       const catalog = response.json();
       expect(catalog.presets.map((item: { id: string; order: number }) => [item.id, item.order])).toEqual([['standard', 1], ['ptc', 2]]);
       expect(catalog.presets[0].source).toEqual({ kind: 'bundle', file: join('packages', 'bundle', 'web-app', 'presets', 'standard.patch.yml') });
-      // 0.3.0 的 chat 等非基准预设不提供给页面：发起校验只接受标准、PTC、极简、创造。
-      expect(catalog.presetsWarning).toContain('已隐藏本机 DSH 额外声明的：chat');
+      // 0.3.0 的 chat 不在内置四种或订阅插件的已知预设表中，不提供给页面。
+      expect(catalog.presetsWarning).toContain('页面不提供本机 DSH 额外声明的：chat');
       // 响应里不出现绝对安装路径，也不因预设可用而丢掉既有的 models 字段。
       expect(JSON.stringify(catalog)).not.toContain(dshRoot.replace(/\\/g, '\\\\'));
       expect(Array.isArray(catalog.providers)).toBe(true);

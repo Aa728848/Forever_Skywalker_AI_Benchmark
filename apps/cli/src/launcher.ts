@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { tasks } from '@fsa/catalog';
 import { difficulties, difficultyLabels } from '@fsa/contracts';
 import { repositoryRoot } from '../../../packages/tasks/src/index.ts';
-import { discoverDshModels, dshPresetLabels, dshWorkspacePermissionLabels, resolveDshPreset, resolveDshWorkspacePermission } from '@fsa/evaluation';
+import { discoverDshModels, discoverDshPresets, dshPresetLabels, dshWorkspacePermissionLabels, isShippedDshPreset, resolveDshPreset, resolveDshWorkspacePermission } from '@fsa/evaluation';
 
 export interface LauncherIO {
   ask(prompt: string): Promise<string | null>;
@@ -94,13 +94,12 @@ export function displayLaunchCommand(plan: LaunchPlan): string {
   return ['pnpm', plan.command, ...plan.args.map(value => `'${value.replaceAll("'", "''")}'`)].join(' ');
 }
 
-async function dshPlan(io: LauncherIO, env: NodeJS.ProcessEnv, discover: typeof discoverDshModels): Promise<LaunchPlan> {
+async function dshPlan(io: LauncherIO, env: NodeJS.ProcessEnv, discover: typeof discoverDshModels, discoverPresets: typeof discoverDshPresets): Promise<LaunchPlan> {
   io.say('\n阶段 1/5：供应商和模型。正在读取本地 DSH 模型目录（含该 profile 已安装的订阅渠道插件），不调用模型……');
-  const catalog = await discover({
-    dshRoot: resolve(env.BENCH_DSH_ROOT || join(homedir(), 'Documents', 'deepseek-harness')),
-    dshHome: resolve(env.BENCH_DSH_HOME || env.DSH_HOME || join(homedir(), '.dsh')),
-    profile: env.BENCH_DSH_PROFILE || 'sdk',
-  });
+  const dshRoot = resolve(env.BENCH_DSH_ROOT || join(homedir(), 'Documents', 'deepseek-harness'));
+  const dshHome = resolve(env.BENCH_DSH_HOME || env.DSH_HOME || join(homedir(), '.dsh'));
+  const profile = env.BENCH_DSH_PROFILE || 'sdk';
+  const catalog = await discover({ dshRoot, dshHome, profile });
   if (catalog.warning) io.say(catalog.warning);
   const manual = '__manual__';
   const providerOptions = [...catalog.providers.map(provider => ({ id: provider.id, label: `${provider.name} [${provider.id}]` })), { id: manual, label: '手工填写供应商 ID' }];
@@ -126,7 +125,11 @@ async function dshPlan(io: LauncherIO, env: NodeJS.ProcessEnv, discover: typeof 
     try { presetDefaults = parts(env.BENCH_DSH_PRESETS).map(resolveDshPreset); }
     catch { io.say('.env 中预设无效，本次默认使用标准模式。'); }
   }
-  const presets = await choose(io, 'DSH 模式', Object.entries(dshPresetLabels).map(([id, label]) => ({ id, label: `${label} [${id}]` })), presetDefaults, true);
+  const installedPresets = new Set(discoverPresets({ dshRoot, dshHome, profile }).presets.map(preset => preset.id));
+  const presetOptions = Object.entries(dshPresetLabels)
+    .filter(([id]) => isShippedDshPreset(id as keyof typeof dshPresetLabels) || installedPresets.has(id))
+    .map(([id, label]) => ({ id, label: `${label} [${id}]` }));
+  const presets = await choose(io, 'DSH 模式', presetOptions, presetDefaults, true);
   const supported = [...new Set(['default', ...(model?.reasoningEfforts ?? [])])];
   if (!model?.reasoningEfforts.length) io.say('未取得该模型的思考等级声明；使用 default 沿用供应商配置。需要指定等级时，可选手工填写并确认 DSH 支持。');
   const defaultModes = parts(env.BENCH_DSH_REASONING_EFFORT || 'default').filter(mode => supported.includes(mode));
@@ -172,12 +175,12 @@ async function dshPlan(io: LauncherIO, env: NodeJS.ProcessEnv, discover: typeof 
     { id: 'run', label: '开始测评（调用作答模型）' },
     { id: 'again', label: '重新选择参数' },
   ], ['check']);
-  if (action === 'again') return dshPlan(io, env, async () => catalog);
+  if (action === 'again') return dshPlan(io, env, async () => catalog, discoverPresets);
   if (action === 'check') plan.args.push('--check');
   return plan;
 }
 
-export async function selectLaunchPlan(io: LauncherIO, env: NodeJS.ProcessEnv = process.env, discover: typeof discoverDshModels = discoverDshModels): Promise<LaunchPlan | null> {
+export async function selectLaunchPlan(io: LauncherIO, env: NodeJS.ProcessEnv = process.env, discover: typeof discoverDshModels = discoverDshModels, discoverPresets: typeof discoverDshPresets = discoverDshPresets): Promise<LaunchPlan | null> {
   io.say('Forever Skywalker AI Benchmark · 快速启动\n输入编号选择；多选用逗号分隔；回车采用提示的默认值；任何一步输入 q 退出。\nLinux 评分需要 Docker Desktop 已启动。测评参数只作用于本次；补齐 .env 须单独确认保存，DSH 配置保持不变。');
   try {
     const [mode] = await choose(io, '要做什么', [
@@ -188,7 +191,7 @@ export async function selectLaunchPlan(io: LauncherIO, env: NodeJS.ProcessEnv = 
       { id: 'status', label: '检查 Linux 容器环境' },
       { id: 'setup', label: '补齐 .env 环境配置' },
     ], ['dsh']);
-    if (mode === 'dsh') return await dshPlan(io, env, discover);
+    if (mode === 'dsh') return await dshPlan(io, env, discover, discoverPresets);
     if (mode === 'setup') return { command: 'setup', args: [] };
     if (mode === 'web') {
       io.say('将启动网页 http://127.0.0.1:4317 和 API；保持窗口运行，Ctrl+C 停止。');
