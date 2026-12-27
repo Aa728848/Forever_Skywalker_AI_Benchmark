@@ -89,6 +89,7 @@ Status: implemented
 
 ## Verification
 
+- 「supervisor 已死且缺少退出事实」用例在临时目录里同时确认退出记录落盘和 supervisor 进程消失，再移除真实的退出记录，验证只读视图的 `exit` 为空且残留未知。退出记录的写入本身不能证明 supervisor 已退出。
 - `pnpm check`：332 项测试通过（27 个测试文件）、`tsc --noEmit` 通过、目录一致、生产构建成功。
 - `pnpm test:e2e`：7 项通过，其中 `tests/e2e/config-panel.spec.ts` 3 项、`tests/e2e/report-center.spec.ts` 2 项。
 - 新增测试文件：`packages/config/src/env-file.test.ts`（12）、`packages/config/src/config.test.ts`（6）、`apps/api/src/reports.test.ts`（9）、`apps/api/src/config.test.ts`（14）、`apps/api/src/launches.test.ts`（27）、`tests/e2e/report-center.spec.ts`（2）、`tests/e2e/config-panel.spec.ts`（3）。

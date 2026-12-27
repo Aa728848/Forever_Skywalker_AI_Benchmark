@@ -651,14 +651,18 @@ describe('取消与残留口径', () => {
     try {
       const view = await h.launches.launch(launchRequest(h));
       const recordPath = join(h.launchesRoot, view.launchId + '.json');
-      await until(() => { try { readFileSync(join(h.launchesRoot, view.launchId + '.exit.json'), 'utf8'); return true; } catch { return false; } }, 30_000, '退出事实');
-      // 抹掉退出事实，制造「supervisor 已死 + 没有退出事实」：结论必须是 unknown，不能是「没有残留」。
-      writeFileSync(join(h.launchesRoot, view.launchId + '.exit.json.tmp'), '{}');
+      const exitPath = join(h.launchesRoot, view.launchId + '.exit.json');
+      // 退出事实先于进程退出落盘；两者都确认后再模拟退出事实丢失。
+      await until(() => {
+        const pid = readJson(recordPath)?.pid;
+        return typeof pid === 'number' && existsSync(exitPath) && !isAlive(pid);
+      }, 30_000, 'supervisor 写入退出事实并退出');
+      rmSync(exitPath);
       const described = h.launches.describe(view.launchId);
+      expect(described.exit).toBeNull();
       expect(described.residue.status).not.toBe('none');
       expect(described.residue.status === 'none' ? '' : described.residue.detail).toContain('残留未知');
       expect(described.merged.cleanupUncertain).toBe(true);
-      void recordPath;
     } finally { h.launches.close(); }
   }, 60_000);
 });
