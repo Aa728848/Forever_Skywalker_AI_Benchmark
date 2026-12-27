@@ -1,0 +1,74 @@
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { createComparisonScratch, cleanupComparisonScratch } from './comparison-artifacts.ts';
+import { modelDiagnostics, type ModelReceipt } from './model-trial.ts';
+import { runAb, summarizePairs, assessPair, type AbPlan } from './model-ab.ts';
+import type { ComparisonServices, ComparisonEvaluation, ComparisonRow } from './dsh-comparison.ts';
+import type { DshRunOptions, DshRunResult } from './dsh.ts';
+
+const target = { provider: 'scripted', model: 'glm-5.4', plugin: { family: 'glm-54', version: '1', sourceHead: null, build: 'b', launcher: 'l' } };
+const plan: AbPlan = {
+  dshVersion: 'fixture', preset: 'standard', reasoning: 'high', targets: [target], rounds: 2,
+  common: { dshRoot: 'unused', dshHome: 'unused', profile: 'sdk', workspacePermission: 'workspace-write', taskIds: ['CACHE-04'],
+    maxTokens: 9000, timeoutMs: 30000, image: 'fixture', imageDigest: 'fixture', measurePerformance: false },
+};
+
+function solve(o: DshRunOptions): DshRunResult {
+  const execution = o.modelTrial!.arm === 'optimized';
+  const modelReceipt: ModelReceipt = { ...o.modelTrial!, mode: 'adaptive', execution, recoveryEligible: execution,
+    anchor: 'auto', runaway: true, openCache: true, flashCache: true };
+  return { finishReason: 'completed', modelReceipt, durationMs: execution ? 10 : 20, finalResponse: 'ok', usage: null,
+    reasoning: { characters: 0, blocks: 0, messages: 0, longestBlock: 0 },
+    requestedModel: { provider: o.provider, model: o.model, reasoningEffort: o.reasoningEffort, maxTokens: o.maxTokens },
+    requestedPreset: o.agentPreset!, observedPresets: [o.agentPreset!], presetFingerprint: 'fixture',
+    observedRoutes: [{ provider: o.provider, model: o.model }], responseModels: [], dshVersion: plan.dshVersion,
+    runtimeClosed: true, cleanupScope: 'sdk-runtime' };
+}
+
+it('同条件独立作答、轮换 AB/BA；配对不混分，续跑不重付，拒绝变更策略和预算', async () => {
+  const scratch = createComparisonScratch(), directory = join(scratch.directory, 'suite');
+  const calls: DshRunOptions[] = [], rows: ComparisonRow[] = [];
+  const services: ComparisonServices = {
+    async solve(o) { calls.push(o); return solve(o); },
+    async evaluate(_id, _workspace, row) {
+      rows.push(row);
+      return { environmentKey: 'fixed', status: { classification: 'check-failed',
+        scoring: { total: row.solver!.modelReceipt!.execution ? 70 : 50 } } } as ComparisonEvaluation;
+    },
+  };
+  try {
+    const [g] = await runAb(plan, directory, false, services);
+    expect(g).toMatchObject({ planned: 2, paired: 2, wins: 2, delta: 20, baseline: { score: 50 }, optimized: { score: 70 } });
+    expect(calls.map(c => c.modelTrial?.arm)).toEqual(['baseline', 'optimized', 'optimized', 'baseline']);
+    expect(new Set(calls.map(c => c.sessionId)).size).toBe(4);
+    expect(new Set(calls.map(c => c.workspace)).size).toBe(4);
+    expect(new Set(calls.map(c => JSON.stringify([c.prompt, c.model, c.provider, c.agentPreset, c.timeoutMs, c.maxTokens, c.reasoningEffort]))).size).toBe(1);
+    expect(readFileSync(join(directory, 'ab.md'), 'utf8')).toContain('50→70');
+    await runAb(plan, directory, true, services);
+    await expect(runAb({ ...plan, common: { ...plan.common, maxTokens: 100 } }, directory, true, services)).rejects.toThrow(/漂移/);
+    await expect(runAb({ ...plan, targets: [{ ...target, plugin: { ...target.plugin, build: 'other' } }] }, directory, true, services)).rejects.toThrow(/漂移/);
+    expect(calls).toHaveLength(4);
+    const [a, b] = rows;
+    const pair = (first = a, second = b) => assessPair(plan, target, 'CACHE-04', 1, first, second);
+    expect(assessPair(plan, target, 'CACHE-04', 1, a).delta).toBeNull();
+    expect(pair(a, { ...b!, solver: null }).delta).toBeNull();
+    expect(pair(a, { ...b!, solver: { ...b!.solver!, finishReason: 'timeout' } }).delta).toBeNull();
+    expect(pair(a, { ...b!, solver: { ...b!.solver!, observedRoutes: [] } }).delta).toBeNull();
+    expect(pair(a, { ...b!, solver: { ...b!.solver!, modelReceipt: a!.solver!.modelReceipt! } }).delta).toBeNull();
+    const changed = (r: ComparisonRow) => ({ ...r, evaluation: { ...r.evaluation!, environmentKey: 'drift' } });
+    expect(pair(a, changed(b!)).delta).toBeNull();
+    expect(summarizePairs([pair(), pair(changed(a!), changed(b!))])).toMatchObject({ drift: true, paired: 0, delta: null });
+  } finally { cleanupComparisonScratch(scratch); }
+});
+
+it('只计真实助手消息；缺字段不当零，不把重试或思考字符当作计费 Token', () => {
+  const first = { type: 'assistant/message', data: { usage: { inputTokens: 10, outputTokens: 4, totalTokens: 22, cacheReadTokens: 8 } } };
+  const next = { type: 'assistant/message', data: { usage: { inputTokens: 5, outputTokens: 2, totalTokens: 7, reasoningTokens: 1 } } };
+  const note = { type: 'user/message', data: { source: { kind: 'dsh-chatgpt-subscription', form: 'notice', summary: 'Repeated check failure' } } };
+  const data = modelDiagnostics([first, next, { ...first, type: 'assistant/attempt' }, note, { type: 'compaction/end', data: {} }], null);
+  expect(data).toMatchObject({ messages: 2, usageReports: 2, tools: null, compactions: 1, recoveryNotices: 1,
+    observedTokens: { inputTokens: 15, outputTokens: 6, cacheReadTokens: null, reasoningTokens: null, totalTokens: 29 } });
+  expect(modelDiagnostics([], null).observedTokens).toBeNull();
+  expect(modelDiagnostics([first, { type: 'assistant/message', data: {} }], null).observedTokens?.inputTokens).toBeNull();
+});

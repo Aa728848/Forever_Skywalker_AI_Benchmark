@@ -24,6 +24,26 @@ pnpm dev
 
 中文面板：`http://127.0.0.1:4317`，API：`http://127.0.0.1:4318`。面板可筛选题目、查看实际检查和时间线、下载证据、选择每题一次作答生成四级汇总。端口冲突不会接管其他服务。
 
+## 同一 DSH 下的专项优化 A/B
+
+只比较同一模型的专项执行策略关闭（A）和开启（B）。使用 SDK、同一插件构建、相同预设与题目、相同思考档和时间上限。保留订阅线路、缓存配置、通用工具与安全护栏，不是卸载插件或比较其他 Agent。普通 `dsh:compare` 不变。
+
+```powershell
+# 默认只预检，不调用模型。换成你实际有额度的供应商和模型。
+pnpm dsh:ab --target kimi-code/k3.2-flash --tasks CACHE-04 --reasoning high --check
+# 同线路多模型；不同线路则重复 --target 供应商/模型。
+pnpm dsh:ab --provider workbuddy-subscription --model kimi-k3.2-flash,deepseek-v4.1-flash --tasks CACHE-04,FE-04 --reasoning high --check
+# 明确开始真实作答：下例一题两次，会消耗额度。
+pnpm dsh:ab --target kimi-code/k3.2-flash --tasks CACHE-04 --reasoning high --run --experiment-id kimi-pilot
+```
+
+- 先运行 `pnpm dsh:doctor`。SDK profile 需安装已构建、支持实验接口的订阅插件。维持现有固定 Linux 评分镜像。预检只验证本地资产、画像、SDK 和镜像，不证明远端路由、额度或运行时已成功挂载。`--check` 与 `--run` 不能同时使用。
+- 默认 standard 预设、default 思考、工作区可写、每题 20 分钟、每请求 16,384 Token。若全局脚手架为 minimal，先手动调回 adaptive/full；Direct + adaptive 不启用某些认知提醒。`--preset`、`--reasoning`、`--minutes`、`--max-tokens` 统一作用于两组。
+- 计划作答数 = 模型数 × 题数 × `--repeat` × 2。串行，每轮交换顺序。默认最多授权 12 次，超过须显式给 `--max-answers`；这不是 API 请求数上限。`--all` 选全题库，建议先跑小样本。同一批只放思考档兼容的模型。
+- 默认输出 `data/model-ab/<实验名>/ab.md` 和 `ab.json`，`m1-r1-baseline` 等子目录保留原始实验、报告和归档。`--output` 可更换报告根目录。续跑用原命令将 `--experiment-id` 换成 `--resume`，保留 `--run`；已结算分数复用，未结算行可能再次消费额度。遇到目录占用、未安全清理或构建变更，先检查现场，不要覆盖旧结果。
+- 只比较实际路线、预设、策略回执、评分环境一致的完整配对，按模型与赛道分别汇总 B−A。超时、缺测与无效样本单列；先看覆盖率，不把少数完成样本当作整体提升。`sourceHead` 只是本地源码参考，不代表工作树干净；实际实现以 SHA-256 为准。
+- Token 只加总已提交助手消息的明确计数；字段缺报显示未知，不估算账单。工具诊断限主会话，读同一文件同一区间不一定冗余；校验只认支持的直接命令和明确退出码，恢复指同命令同工作目录从失败变为成功。诊断不参与评分。
+
 ## 提交与评分
 
 在 DSH 中比较同一模型的思考等级，可用一个命令自动导出、作答、提交和生成对比报告：

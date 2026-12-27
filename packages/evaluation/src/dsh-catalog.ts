@@ -583,7 +583,7 @@ function presetPatchFiles(dshRoot: string, bundleDirectory: string): { file: str
 const subscriptionPresetPackage = '@eddyskywalker/dsh-chatgpt-subscription';
 
 /** Locate the installed subscription plugin through the same profile bundles DSH loads. */
-function installedSubscriptionPackage(options: DshPresetOptions): { root: string; entry: string } | undefined {
+export function installedSubscriptionPackage(options: DshPresetOptions): { root: string; entry: string } | undefined {
   if (options.dshHome === undefined || options.dshHome.trim() === '') return undefined;
   try {
     const dshRoot = checkDshInstallation(options.dshRoot).dshRoot;

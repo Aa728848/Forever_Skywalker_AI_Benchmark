@@ -1,5 +1,9 @@
 # 开发交接与执行手册
 
+## 2026-12-27 DSH 同模型专项优化 A/B
+
+新增 `pnpm dsh:ab`，用现有 SDK 比较与评分链路，命令和预算见[启动说明](../README.md#同一-dsh-下的专项优化-ab)，决策及验证见[单命令模式对比](notes/implemented/feature/2026-09-14-dsh-mode-comparison.md)。实测使用 DSH 0.4.0-rc.1 与支持实验接口的本地订阅插件构建，未启动收费模型。手工启动前先预检并核对供应商、额度，题库正式校准状态不变。
+
 ## 2026-12-25 DSH 0.4.0-alpha.1 同步与订阅插件预设接入
 
 项目记录从 DSH 0.3.0-rc.2 同步到本机 `BENCH_DSH_ROOT` 的 **0.4.0-alpha.1**（本机 checkout 的 `origin/master` 与该版本 tag；npm `latest` 标签仍是较旧的 0.3.0-rc.4，本次以已安装源码 alpha 版为准，没有降级）。本轮有代码改动。

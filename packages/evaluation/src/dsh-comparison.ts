@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { ModelTrial } from './model-trial.ts';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { requireTask, tasks } from '@fsa/catalog';
@@ -17,6 +18,7 @@ export interface DshComparisonOptions {
   dshRoot: string;
   dshHome: string;
   profile: string;
+  modelTrial?: ModelTrial;
   workspacePermission: DshWorkspacePermission;
   provider: string;
   model: string;
@@ -441,6 +443,7 @@ export function renderComparison(report: DshComparisonReport): string {
     '# DSH 模式对比', '',
     `实验：${report.id} · 状态：${report.state}`, '',
     `作答：${cell(report.settings.provider)} / ${cell(report.settings.model)} · DSH profile：${cell(report.settings.profile)}`,
+    ...(report.settings.modelTrial ? [`专项实验：${report.settings.modelTrial.arm} · ${report.settings.modelTrial.family} · ${report.settings.modelTrial.version} · 构建 ${report.settings.modelTrial.build}`] : []),
     `工作区权限：${cell(report.settings.workspacePermission)}（每题独立工作区为边界）`,
     `每题 ${report.settings.repeats} 次；每次限时 ${report.settings.timeoutMs / 60_000} 分钟；每次模型请求输出上限 ${report.settings.maxTokens} Token（不是整题总预算）。`, '',
     ...report.settings.modes.includes('default') ? ['default 表示未向 DSH 指定思考等级，沿用供应商/模型配置；不等同于 off，也不代表已测得实际思考深度。', ''] : [],
@@ -500,7 +503,7 @@ function claimOutputDirectory(directory: string): void {
 }
 
 /** 续跑时与既有报告比对配置：这些字段不同就不能合并分数。 */
-const resumableSettings = ['provider', 'model', 'presets', 'modes', 'taskIds', 'repeats'] as const;
+const resumableSettings = ['provider', 'model', 'presets', 'modes', 'taskIds', 'repeats', 'modelTrial'] as const;
 
 /**
  * 一条行是否**真正落定**：续跑时原样保留，绝不重跑也不改分。
@@ -707,6 +710,7 @@ export async function runDshComparison(options: DshComparisonOptions, services: 
       services.onPhase?.(row, 'solving');
       stopHeartbeat = startHeartbeat(row);
       row.solver = await solve({ dshRoot: options.dshRoot, dshHome: options.dshHome, profile: options.profile,
+        ...(options.modelTrial ? { modelTrial: options.modelTrial } : {}),
         agentPreset: row.preset, scratchDirectory: runtimeDirectory,
         workspacePermission: options.workspacePermission,
         workspace, provider: options.provider, model: options.model, reasoningEffort: row.mode,
@@ -715,6 +719,14 @@ export async function runDshComparison(options: DshComparisonOptions, services: 
         ...(services.onEvent ? { onEvent: (event) => services.onEvent!(row, event) } : {}),
         ...(services.signal ? { signal: services.signal } : {}) });
       stopHeartbeat(); stopHeartbeat = null;
+      // A wrong preset, auth failure or silent route fallback cannot produce a valid A/B pair. Stop before spending the rest of the budget.
+      if (options.modelTrial && !services.signal?.aborted && row.solver.finishReason !== 'cancelled' && row.solver.finishReason !== 'timeout') {
+        const actual = row.solver.observedRoutes;
+        if (!row.solver.modelReceipt || ['error', 'preset-not-confirmed'].includes(row.solver.finishReason)
+          || actual.length !== 1 || actual[0]?.provider !== options.provider || actual[0].model !== options.model) {
+          throw new Error(`专项实验未确认：${row.solver.finishReason}，请核对供应商、模型、认证和预设。`);
+        }
+      }
       if (row.solver.finishReason !== 'completed') {
         // 取消：真的没有结论，保持未评分并停止派发。
         if (row.solver.finishReason === 'cancelled' || services.signal?.aborted) {
@@ -794,7 +806,7 @@ export async function runDshComparison(options: DshComparisonOptions, services: 
         services.onPhase?.(row, 'failed', error.message);
         throw error; }
       const message = error instanceof Error ? error.message : String(error);
-      if (/漂移/.test(message)) { row.phase = 'error'; row.error = message; requestStop('failed');
+      if (options.modelTrial || /漂移/.test(message)) { row.phase = 'error'; row.error = message; requestStop('failed');
         services.onPhase?.(row, 'failed', message);
         throw error; }
       row.phase = 'error'; row.error = message;

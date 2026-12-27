@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { modelDiagnostics, readToolCounts, readReceipt, type ModelReceipt, type ModelTrial } from './model-trial.ts';
 const shippedDshPresetLabels = { standard: '标准', ptc: 'PTC', minimal: '极简', cordis: '创造' } as const;
 /** dsh-chatgpt-subscription 的运行期声明；只有 profile 安装并启用了该插件时才可实际挂载。 */
 const subscriptionDshPresetLabels = { dispatch: '调度模式', reverse: '逆向模式', direct: '直通模式', swarm: '蜂窝模式' } as const;
@@ -344,6 +345,7 @@ export interface DshRunOptions {
    * 测试注入以覆盖「档案声明了新供应商」与「档案为空」两条路径。
    */
   providerStore?: ProjectProviderStore;
+  modelTrial?: ModelTrial;
   /** DSH 的每次模型请求输出上限，不是整题 Token 预算。 */
   maxTokens: number;
   sessionId: string;
@@ -382,6 +384,8 @@ export interface DshRunResult {
   finalResponse: string;
   /** 当前 SDK 未公开完整计费汇总；不能把可见消息的 usage 当成总费用。 */
   usage: null;
+  modelReceipt?: ModelReceipt;
+  diagnostics?: ReturnType<typeof modelDiagnostics>;
   /** 从 assistant/message 的 reasoning 内容块统计；字符数不是 token 用量。 */
   reasoning: DshReasoningStats;
   /** null 表示未向 DSH 指定思考等级，沿用对应供应商/模型配置。 */
@@ -490,7 +494,7 @@ function childEnvironment(env: NodeJS.ProcessEnv, dshHome: string, workspacePerm
   const clean: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(env)) {
     const name = key.toUpperCase();
-    if (!name.startsWith('BENCH_') && !['NODE_OPTIONS', 'NODE_PATH', 'DSH_HOME'].includes(name)) clean[key] = value;
+    if (!name.startsWith('BENCH_') && !['NODE_OPTIONS', 'NODE_PATH', 'DSH_HOME', 'DSH_SUBSCRIPTION_EXPERIMENT'].includes(name)) clean[key] = value;
   }
   clean.DSH_HOME = dshHome;
   clean.DSH_PERMISSION_MODE = workspacePermission;
@@ -560,6 +564,7 @@ function preparePreset(
   installation: DshInstallation, preset: DshPreset, scratch: string,
   providerStore: ProjectProviderStore = emptyProviderStore(),
   runtimeDigest?: string,
+  experiment?: { sessionId: string; trial: ModelTrial; provider: string; model: string },
 ): { patch: string; presets: string[]; fingerprint: string } {
   // 资产必须在安装目录内：越界或缺失一律拒绝，不用未校验的路径继续启动。
   const readAsset = (path: string): string => {
@@ -589,9 +594,25 @@ function preparePreset(
   // 因此在首个 prompt 前按 list() 轮询等待，再挂载父作用域；子 Agent 由 composeFrom 继承同一修订。
   writeFileSync(bridge, `import { createScope } from ${JSON.stringify(pathToFileURL(scopeModule).href)};
 export const name = 'fsa-preset-bridge';
-export const inject = ['agentPresets', 'subagentModelSelection', 'dynamicCordisRunner'];
+import { writeFileSync } from 'node:fs';
+export const inject = ['agentPresets', 'subagentModelSelection', 'dynamicCordisRunner'${experiment ? ", 'subscriptionModelExperiment'" : ''}];
+const experiment = ${JSON.stringify(experiment ?? null)};
 const presetId = ${JSON.stringify(preset)};
 export async function apply(ctx) {
+  if (experiment) {
+    const { trial, provider, model } = experiment;
+    const proof = ctx.subscriptionModelExperiment.snapshot(provider, model, presetId);
+    if (proof.protocol !== 1 || proof.arm !== trial.arm || proof.family !== trial.family || proof.build !== trial.build || proof.execution !== (trial.arm === 'optimized')) {
+      throw new Error('订阅插件专项实验分组或实现发生漂移，拒绝作答。');
+    }
+    writeFileSync(new URL('./model-receipt.json', import.meta.url), JSON.stringify(proof), { flag: 'wx' });
+    const totals = ctx.subscriptionModelExperiment.watch(experiment.sessionId);
+    ctx.on('session/event', (session, event) => {
+      if (event.type === 'turn/end' && (session.header?.id ?? session.id) === experiment.sessionId) {
+        writeFileSync(new URL('./model-tools.json', import.meta.url), JSON.stringify(totals()), { flag: 'wx' });
+      }
+    }, { global: true });
+  }
   const parent = createScope(ctx, {});
   ctx.effect(() => () => parent.dispose(), 'fsa.presetScope');
   const deadline = Date.now() + 30000;
@@ -728,7 +749,8 @@ export async function runDsh(options: DshRunOptions, dependencies: DshDependenci
     if (runtimeDigest === undefined) throw new Error('DSH 运行期预设 ' + preset + ' 未由当前 profile 已安装的 dsh-chatgpt-subscription 声明。');
   }
   let prepared: ReturnType<typeof preparePreset>;
-  try { prepared = preparePreset(installation, preset, scratch, providerStore, runtimeDigest); }
+  const experiment = options.modelTrial ? { sessionId: options.sessionId, trial: options.modelTrial, provider: options.provider, model: options.model } : undefined;
+  try { prepared = preparePreset(installation, preset, scratch, providerStore, runtimeDigest, experiment); }
   catch (error) { if (ownScratch) cleanupOwnedScratch(scratch); throw error; }
   const launch: DshLaunchOptions = {
     dshBin: installation.cliPath, dshHome, processCwd: workspace, cwd: workspace,
@@ -739,6 +761,7 @@ export async function runDsh(options: DshRunOptions, dependencies: DshDependenci
     ...(options.initializeTimeoutMs === undefined ? {} : { initializeTimeoutMs: options.initializeTimeoutMs }),
     env: childEnvironment(options.env ?? process.env, dshHome, workspacePermission),
   };
+  if (options.modelTrial) launch.env.DSH_SUBSCRIPTION_EXPERIMENT = options.modelTrial.arm;
   // 显式工厂用于不调用模型的协议/生命周期测试；生产只加载上述已验证的构建产物。
   let harness: DshHarness;
   try {
@@ -758,6 +781,8 @@ export async function runDsh(options: DshRunOptions, dependencies: DshDependenci
   let result: { finalResponse: string; events: DshEvent[] } | undefined;
   let interruption: 'timeout' | 'cancelled' | undefined;
   let failure: unknown;
+  let modelReceipt: ModelReceipt | undefined;
+  let toolCounts: ReturnType<typeof readToolCounts> = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cancel: (() => void) | undefined;
   try {
@@ -799,6 +824,11 @@ export async function runDsh(options: DshRunOptions, dependencies: DshDependenci
       }
       presetSubscription.close();
     }
+    if (options.modelTrial && failure === undefined && !interruption) {
+      toolCounts = readToolCounts(join(scratch, 'model-tools.json'));
+      try { modelReceipt = readReceipt(join(scratch, 'model-receipt.json'), options.modelTrial, preset, options.provider, options.model); }
+      catch (error) { failure = error; }
+    }
     if (ownScratch) cleanupOwnedScratch(scratch);
   }
   if (failure !== undefined) throw failure;
@@ -819,6 +849,7 @@ export async function runDsh(options: DshRunOptions, dependencies: DshDependenci
   return {
     finishReason: interruption ?? (!confirmed ? 'preset-not-confirmed' : record(reason) && typeof reason.kind === 'string' ? reason.kind : 'missing-turn-end'),
     durationMs: Math.round(performance.now() - started), finalResponse: result?.finalResponse ?? '', usage: null,
+    ...(modelReceipt ? { modelReceipt, diagnostics: modelDiagnostics(settledEvents, toolCounts) } : {}),
     reasoning: reasoningStats(settledEvents),
     requestedModel: { provider: options.provider, model: options.model, reasoningEffort: launch.reasoningEffort ?? null, maxTokens: options.maxTokens },
     requestedPreset: preset, observedPresets, presetFingerprint: prepared.fingerprint,
