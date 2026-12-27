@@ -69,6 +69,22 @@ function result(reason?: string) {
 }
 
 describe('DSH automation adapter', () => {
+  it('只允许专项实验不限整题时间；保留取消、关闭及独立 Qoder 上限', async () => {
+    await expect(runDsh({ ...options, timeoutMs: 0 })).rejects.toThrow(/超时/);
+    const controller = new AbortController();
+    const close = vi.fn(async () => {});
+    const report = await runDsh({ ...options, provider: 'qoder', timeoutMs: 0, maxTokens: 131072,
+      signal: controller.signal, modelTrial: { arm: 'baseline', version: 'test', sourceHead: null, build: 'test', launcher: 'test',
+        family: 'deepseek-v41-flash', qoder: { contextWindow: 1000000, maxTokens: 131072 } } }, {
+      createHarness(launch) {
+        expect(launch.env).toMatchObject({ DSH_SUBSCRIPTION_EXPERIMENT: 'baseline', DSH_QODER_CONTEXT_WINDOW_CAP: '1000000', QODER_MAX_OUTPUT_TOKENS: '131072' });
+        return { close, run: () => { controller.abort(); return new Promise<never>(() => {}); } };
+      },
+    });
+    expect(report.finishReason).toBe('cancelled');
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it('isolates solver environment and workspace while retaining only evidenced model fields', async () => {
     const env = { PATH: 'runtime-path', DEEPSEEK_API_KEY: 'solver-secret', BENCH_JUDGE_TOKEN: 'judge-secret', bench_run_token: 'control-secret', NODE_OPTIONS: '--env-file=private', Node_Path: 'private', DSH_HOME: 'inherited-home' };
     const close = vi.fn(async () => {});

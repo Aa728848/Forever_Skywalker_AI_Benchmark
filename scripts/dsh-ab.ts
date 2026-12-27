@@ -19,7 +19,8 @@ pnpm dsh:ab --target kimi-code/k3.2-flash --reasoning high --tasks CACHE-04 --ch
 pnpm dsh:ab --provider workbuddy-subscription --model kimi-k3.2-flash,deepseek-v4.1-flash --tasks CACHE-04,FE-04
 --target 供应商/模型 可重复；或用 --provider 和 --model（逗号分隔多个模型）。
 --preset 默认 standard；--reasoning 默认 default；--repeat 默认 1 轮；--tasks 默认 CACHE-04，或 --all。
---minutes 默认 20；--max-tokens 默认每次请求 16384；--no-measure 关闭性能采样。
+--minutes 默认 20；--no-timeout 取消整题倒计时；--max-tokens 默认每次请求 16384；--no-measure 关闭性能采样。
+--concurrency 同时作答的模型数（1–8，默认 1），单模型串行；--qoder-context 指定 Qoder 工作窗口并同步每请求输出上限。
 --output 报告根目录；--experiment-id 新实验名；--resume 已有实验名（须原参数和 --run）。
 --max-answers 一次授权作答数上限，默认 12；仅 --run 执行，每组各一份独立报告。`;
 
@@ -28,6 +29,7 @@ async function main() {
   const { values: v } = parseArgs({ options: {
     target: { ...str, multiple: true }, provider: str, model: str, tasks: str, all: flag, repeat: str, preset: str,
     reasoning: str, minutes: str, 'max-tokens': str, 'no-measure': flag, output: str, 'max-answers': str,
+    concurrency: str, 'qoder-context': str, 'no-timeout': flag,
     'experiment-id': str, resume: str, check: flag, run: flag, help: flag,
   } });
   if (v.help) { console.log(help); return; }
@@ -41,6 +43,10 @@ async function main() {
   if (!routes.length || new Set(routes).size !== routes.length) throw new Error('请明确指定不重复的 --target 供应商/模型。');
   const taskIds = v.all ? tasks.filter(task => task.status !== 'designed').map(task => task.id) : (v.tasks ?? 'CACHE-04').split(',').map(id => id.trim());
   const rounds = Number(v.repeat ?? '1'), limit = Number(v['max-answers'] ?? '12');
+  const modelConcurrency = Number(v.concurrency ?? '1');
+  if (!Number.isSafeInteger(modelConcurrency) || modelConcurrency < 1 || modelConcurrency > 8) throw new Error('模型并发须为 1–8。');
+  if (v['no-timeout'] && v.minutes !== undefined) throw new Error('--minutes 与 --no-timeout 互斥。');
+  if (v.minutes !== undefined && !(Number(v.minutes) > 0)) throw new Error('无限时长请明确使用 --no-timeout。');
   if (!Number.isSafeInteger(rounds) || rounds < 1 || rounds > 20 || !Number.isSafeInteger(limit) || limit < 1) throw new Error('轮数须为 1–20，作答上限须为正整数。');
   const id = v.resume ?? v['experiment-id'] ?? `ab-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`;
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) throw new Error('实验名应为 1–64 位字母、数字、下划线或连字符。');
@@ -55,8 +61,10 @@ async function main() {
   if (typeof sdk.DeepSeekHarness !== 'function' || !existsSync(dshHome)) throw new Error('DSH SDK 或本地目录未就绪。');
   const plan: AbPlan = {
     dshVersion: installation.version, targets: [], rounds, preset, reasoning: v.reasoning ?? 'default',
+    modelConcurrency,
+    ...(v['qoder-context'] === undefined ? {} : { qoderContextWindow: Number(v['qoder-context']) }),
     common: { dshRoot, dshHome, profile: 'sdk', workspacePermission: 'workspace-write', taskIds,
-      timeoutMs: Number(v.minutes ?? '20') * 60_000, maxTokens: Number(v['max-tokens'] ?? '16384'),
+      timeoutMs: v['no-timeout'] ? 0 : Number(v.minutes ?? '20') * 60_000, maxTokens: Number(v['max-tokens'] ?? '16384'),
       image: process.env.BENCH_IMAGE ?? '', imageDigest: process.env.BENCH_IMAGE_DIGEST ?? '', measurePerformance: !v['no-measure'] },
   };
   checkDshPresetAssets(dshRoot, [preset]);
@@ -73,7 +81,8 @@ async function main() {
     console.log(`  ${route} → ${plugin.family} · 插件 ${plugin.version} · SHA-256 ${plugin.build.slice(0, 12)}`);
   }
   const total = taskIds.length * routes.length * rounds * 2;
-  console.log(`${routes.length} 模型 × ${taskIds.length} 题 × ${rounds} 轮 × 2 组 = ${total} 次作答。每题 ${plan.common.timeoutMs / 60_000} 分钟，每请求 ${plan.common.maxTokens} Token。`);
+  console.log(`${routes.length} 模型 × ${taskIds.length} 题 × ${rounds} 轮 × 2 组 = ${total} 次作答。${plan.common.timeoutMs ? '每题 ' + plan.common.timeoutMs / 60_000 + ' 分钟' : '整题不限时'}，每请求 ${plan.common.maxTokens} Token。`);
+  console.log(`模型并发 ${Math.min(routes.length, modelConcurrency)}，模型内串行；上下文 ${plan.qoderContextWindow ?? '线路默认'}；顾问关闭。`);
   if (!plan.common.image || !plan.common.imageDigest) throw new Error('未配置固定 Linux 镜像。');
   const scratch = createComparisonScratch();
   try {

@@ -39,7 +39,10 @@ pnpm dsh:ab --target kimi-code/k3.2-flash --tasks CACHE-04 --reasoning high --ru
 
 - 先运行 `pnpm dsh:doctor`。SDK profile 需安装已构建、支持实验接口的订阅插件。维持现有固定 Linux 评分镜像。预检只验证本地资产、画像、SDK 和镜像，不证明远端路由、额度或运行时已成功挂载。`--check` 与 `--run` 不能同时使用。
 - 默认 standard 预设、default 思考、工作区可写、每题 20 分钟、每请求 16,384 Token。若全局脚手架为 minimal，先手动调回 adaptive/full；Direct + adaptive 不启用某些认知提醒。`--preset`、`--reasoning`、`--minutes`、`--max-tokens` 统一作用于两组。
-- 计划作答数 = 模型数 × 题数 × `--repeat` × 2。串行，每轮交换顺序。默认最多授权 12 次，超过须显式给 `--max-answers`；这不是 API 请求数上限。`--all` 选全题库，建议先跑小样本。同一批只放思考档兼容的模型。
+- 计划作答数 = 模型数 × 题数 × `--repeat` × 2。默认串行；`--concurrency 3` 可并行跑三个模型（允许 1–8），每个模型内仍串行，每轮交换 A/B 顺序。默认最多授权 12 次，超过须显式给 `--max-answers`；这不是 API 请求数上限。`--all` 选全题库，建议先跑小样本。同一批只放思考档兼容的模型。
+- 两组均关闭顾问。`--no-timeout` 取消整题限时（不能与 `--minutes` 同用），仍保留人工取消、SDK 初始化、单次请求和评分阶段的保护。
+- `--qoder-context` 仅适用于全 Qoder 计划。它对同一批模型指定相同的目标窗口，并与 `--max-tokens` 一起在 SDK 启动时核对。`--check` 不验证实际窗口；若模型窗口不同，请分批指定或省略 `--qoder-context` 使用线路默认值。指定值与实际值不符时，该模型不会作答。实验不会修改日常配置，也不保证上游接受全部输出长度。
+- 并发预检示例（假设两个模型均支持 50 万窗口）：`pnpm dsh:ab --provider qoder --model Kimi-K3.2-Flash,GLM-5.4 --tasks FE-04 --reasoning high --no-timeout --concurrency 2 --qoder-context 500000 --max-tokens 131072 --check`。改为 `--run` 才会开始 4 次作答。
 - 默认输出 `data/model-ab/<实验名>/ab.md` 和 `ab.json`，`m1-r1-baseline` 等子目录保留原始实验、报告和归档。`--output` 可更换报告根目录。续跑用原命令将 `--experiment-id` 换成 `--resume`，保留 `--run`；已结算分数复用，未结算行可能再次消费额度。遇到目录占用、未安全清理或构建变更，先检查现场，不要覆盖旧结果。
 - 只比较实际路线、预设、策略回执、评分环境一致的完整配对，按模型与赛道分别汇总 B−A。超时、缺测与无效样本单列；先看覆盖率，不把少数完成样本当作整体提升。`sourceHead` 只是本地源码参考，不代表工作树干净；实际实现以 SHA-256 为准。
 - Token 只加总已提交助手消息的明确计数；字段缺报显示未知，不估算账单。工具诊断限主会话，读同一文件同一区间不一定冗余；校验只认支持的直接命令和明确退出码，恢复指同命令同工作目录从失败变为成功。诊断不参与评分。

@@ -15,8 +15,9 @@ export interface ModelBuild {
   launcher: string;
   family: string;
 }
-export interface ModelTrial extends ModelBuild { arm: TrialArm }
+export interface ModelTrial extends ModelBuild { arm: TrialArm; qoder?: { contextWindow: number; maxTokens: number } }
 export interface ModelReceipt extends ModelTrial {
+  advisorEnabled: false;
   execution: boolean;
   mode: 'adaptive' | 'full';
   anchor: string;
@@ -62,13 +63,14 @@ export function readReceipt(path: string, trial: ModelTrial, preset: DshPreset, 
   try { proof = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>; }
   catch { throw new Error('实验漂移：缺少 SDK 运行时专项开关回执。'); }
   const { execution, mode, anchor, runaway, openCache, flashCache, recoveryEligible } = proof;
-  if (proof.protocol !== 1 || proof.build !== trial.build || proof.arm !== trial.arm || proof.family !== trial.family
+  if (!object(proof) || proof.advisorEnabled !== false || proof.protocol !== 1 || proof.build !== trial.build || proof.arm !== trial.arm || proof.family !== trial.family
+    || (trial.qoder && (!object(proof.qoder) || proof.qoder.contextWindow !== trial.qoder.contextWindow || proof.qoder.maxTokens !== trial.qoder.maxTokens))
     || proof.provider !== provider || proof.model !== model || proof.presetId !== preset || execution !== (trial.arm === 'optimized')
     || (mode !== 'adaptive' && mode !== 'full') || typeof anchor !== 'string' || !['auto', 'full', 'recovery', 'off'].includes(anchor)
     || typeof runaway !== 'boolean' || typeof openCache !== 'boolean' || typeof flashCache !== 'boolean' || typeof recoveryEligible !== 'boolean') {
     throw new Error('实验漂移：订阅插件实际构建、画像或分组与请求不符。');
   }
-  return { ...trial, execution, mode, anchor, runaway, openCache, flashCache, recoveryEligible };
+  return { ...trial, advisorEnabled: false, execution, mode, anchor, runaway, openCache, flashCache, recoveryEligible };
 }
 
 const fields = ['inputTokens', 'outputTokens', 'reasoningTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens'] as const;

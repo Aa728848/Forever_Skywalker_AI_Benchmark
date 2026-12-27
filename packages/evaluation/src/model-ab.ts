@@ -11,19 +11,29 @@ export interface AbPlan {
   dshVersion: string;
   targets: AbTarget[];
   rounds: number;
+  modelConcurrency?: number;
+  qoderContextWindow?: number;
   preset: DshPreset;
   reasoning: string;
   common: Pick<DshComparisonOptions, 'dshRoot' | 'dshHome' | 'profile' | 'workspacePermission' | 'taskIds' | 'maxTokens' | 'timeoutMs' | 'image' | 'imageDigest' | 'measurePerformance'>;
 }
 
 export function armOptions(plan: AbPlan, target: AbTarget, arm: TrialArm, outputDirectory: string): DshComparisonOptions {
+  const contextWindow = plan.qoderContextWindow;
+  if (contextWindow !== undefined && (target.provider !== 'qoder' || !Number.isSafeInteger(contextWindow)
+    || contextWindow < 32_000 || contextWindow > 1_000_000 || plan.common.maxTokens >= contextWindow)) {
+    throw new Error('--qoder-context 只适用于 Qoder；须为 32000–1000000 且大于每请求输出上限。');
+  }
   return { ...plan.common, provider: target.provider, model: target.model, modes: [plan.reasoning], presets: [plan.preset],
-    repeats: 1, concurrency: 1, outputDirectory, modelTrial: { ...target.plugin, arm } };
+    repeats: 1, concurrency: 1, outputDirectory, modelTrial: { ...target.plugin, arm,
+      ...(contextWindow === undefined ? {} : { qoder: { contextWindow, maxTokens: plan.common.maxTokens } }),
+    } };
 }
 
 function identity(plan: AbPlan, target: AbTarget, arm: TrialArm, row: ComparisonRow) {
   const solver = row.solver, proof = solver?.modelReceipt;
-  if (!solver || !proof) return null;
+  if (!solver || !proof || proof.advisorEnabled !== false || proof.qoder?.contextWindow !== plan.qoderContextWindow
+    || (proof.qoder && proof.qoder.maxTokens !== plan.common.maxTokens)) return null;
   const request = solver.requestedModel, actual = solver.observedRoutes[0];
   if (proof.build !== target.plugin.build || proof.launcher !== target.plugin.launcher || proof.family !== target.plugin.family
     || proof.arm !== arm || proof.execution !== (arm === 'optimized') || solver.dshVersion !== plan.dshVersion
@@ -93,6 +103,7 @@ function publish(directory: string, plan: AbPlan, pairs: Pair[], state: string) 
   });
   const markdown = [
     '# DSH 模型专项优化 A/B 试评', '',
+    `顾问关闭 · 模型并发上限 ${plan.modelConcurrency ?? 1} · ${plan.common.timeoutMs === 0 ? '整题不限时' : '限时 ' + plan.common.timeoutMs / 60000 + ' 分钟'} · 每请求输出 ${plan.common.maxTokens} · 上下文 ${plan.qoderContextWindow ?? '线路默认'}。`,
     `DSH ${plan.dshVersion} · ${plan.preset} · ${plan.reasoning} · ${state}。A 关闭、B 开启模型专项执行；供应商、基础护栏、缓存配置和评分规则不变。`,
     '只汇总同一模型、赛道、题目和轮次中两组均完成且可比的样本。未完成不补零；须连同缺测和超时看覆盖率。', '',
     '| 路由 | 赛道 | 有效/计划 | 均分 A→B | Δ B−A | 胜/平/负 | 通过 A→B | 平均毫秒 A→B | 可见总 Token 均值 A→B |',
@@ -120,6 +131,8 @@ function publish(directory: string, plan: AbPlan, pairs: Pair[], state: string) 
 /** Each arm is an ordinary isolated comparison. Never flatten both arms into a legacy score group. */
 export async function runAb(plan: AbPlan, directory: string, resume: boolean, services: ComparisonServices = {}) {
   if (!Number.isSafeInteger(plan.rounds) || plan.rounds < 1 || plan.rounds > 20 || !plan.targets.length) throw new Error('实验需要目标模型和 1–20 轮。');
+  const width = plan.modelConcurrency ?? 1;
+  if (!Number.isSafeInteger(width) || width < 1 || width > 8) throw new Error('模型并发须为 1–8。');
   for (const target of plan.targets) validateComparison(armOptions(plan, target, 'baseline', directory));
   const planPath = join(directory, 'plan.json');
   const expected = JSON.stringify({ protocol: 1, plan, taskVersions: plan.common.taskIds.map(id => requireTask(id).version) }, null, 2) + '\n';
@@ -139,7 +152,7 @@ export async function runAb(plan: AbPlan, directory: string, resume: boolean, se
   const lock = join(directory, '.active');
   writeFileSync(lock, `${process.pid}\n`, { flag: 'wx' });
   try {
-    const queue: { name: string; options: DshComparisonOptions }[] = [];
+    const queues = new Map(plan.targets.map(target => [target, [] as { name: string; options: DshComparisonOptions }[]]));
     for (const { target, round, key } of slots) {
       const order: TrialArm[] = round % 2 ? ['baseline', 'optimized'] : ['optimized', 'baseline'];
       for (const arm of order) {
@@ -160,21 +173,39 @@ export async function runAb(plan: AbPlan, directory: string, resume: boolean, se
           if (previous.rows.every(r => r.phase === 'done' && Number.isFinite(r.evaluation?.status.scoring.total))) continue;
           options.resume = true;
         }
-        queue.push({ name, options });
+        queues.get(target)!.push({ name, options });
       }
     }
     save('running');
     try {
-      for (const { name, options } of queue) {
-        services.signal?.throwIfAborted();
-        services.onProgress?.(`${name} · ${options.provider}/${options.model}`);
-        const report = await runDshComparison(options, services);
-        runs.set(name, new Map(report.rows.map(r => [r.taskId, r])));
-        save('running');
-        if (report.state !== 'completed' || comparisonGroups(report).drift.length || report.rows.some(r => r.phase === 'error' || r.solver?.finishReason === 'preset-not-confirmed' || r.solver?.finishReason === 'error')) {
-          throw new Error(`子实验 ${name} 未正常结束，已停下；检查该目录下的 report.md。`);
+      // A worker owns one target through all AB/BA rounds. Never overlap two arms of the same model.
+      const pending = queues.values();
+      const errors: string[] = [];
+      const worker = async () => {
+        for (const queue of pending) {
+          try {
+            for (const { name, options } of queue) {
+              services.signal?.throwIfAborted();
+              services.onProgress?.(`${name} · ${options.provider}/${options.model}`);
+              const report = await runDshComparison(options, services);
+              runs.set(name, new Map(report.rows.map(r => [r.taskId, r])));
+              save('running');
+              if (report.state !== 'completed' || comparisonGroups(report).drift.length || report.rows.some(r => r.phase === 'error' || r.solver?.finishReason === 'preset-not-confirmed' || r.solver?.finishReason === 'error')) {
+                throw new Error(`子实验 ${name} 未正常结束，已停下；检查该目录下的 report.md。`);
+              }
+            }
+          } catch (error) {
+            if (services.signal?.aborted) return;
+            const message = error instanceof Error ? error.message : String(error);
+            errors.push(message);
+            services.onProgress?.(message);
+          }
         }
-      }
+      };
+      const settled = await Promise.allSettled(Array.from({ length: Math.min(width, queues.size) }, worker));
+      services.signal?.throwIfAborted();
+      for (const result of settled) if (result.status === 'rejected') throw result.reason;
+      if (errors.length) throw new Error(errors.join('；'));
       return save('completed');
     } catch (error) {
       save(services.signal?.aborted ? 'cancelled' : 'failed');

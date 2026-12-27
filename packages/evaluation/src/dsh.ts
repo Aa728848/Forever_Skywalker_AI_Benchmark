@@ -595,15 +595,23 @@ function preparePreset(
   writeFileSync(bridge, `import { createScope } from ${JSON.stringify(pathToFileURL(scopeModule).href)};
 export const name = 'fsa-preset-bridge';
 import { writeFileSync } from 'node:fs';
-export const inject = ['agentPresets', 'subagentModelSelection', 'dynamicCordisRunner'${experiment ? ", 'subscriptionModelExperiment'" : ''}];
+export const inject = ['agentPresets', 'subagentModelSelection', 'dynamicCordisRunner'${experiment ? ", 'subscriptionModelExperiment', 'llm'" : ''}];
 const experiment = ${JSON.stringify(experiment ?? null)};
 const presetId = ${JSON.stringify(preset)};
 export async function apply(ctx) {
   if (experiment) {
     const { trial, provider, model } = experiment;
     const proof = ctx.subscriptionModelExperiment.snapshot(provider, model, presetId);
-    if (proof.protocol !== 1 || proof.arm !== trial.arm || proof.family !== trial.family || proof.build !== trial.build || proof.execution !== (trial.arm === 'optimized')) {
+    if (proof.advisorEnabled !== false || proof.protocol !== 1 || proof.arm !== trial.arm || proof.family !== trial.family || proof.build !== trial.build || proof.execution !== (trial.arm === 'optimized')) {
       throw new Error('订阅插件专项实验分组或实现发生漂移，拒绝作答。');
+    }
+    if (trial.qoder) {
+      if (provider !== 'qoder') throw new Error('Qoder limits require the Qoder route');
+      const info = await ctx.llm.resolveModelInfo(provider, model);
+      proof.qoder = { contextWindow: info?.context?.contextWindow, maxTokens: info?.defaultMaxTokens };
+      if (proof.qoder.contextWindow !== trial.qoder.contextWindow || proof.qoder.maxTokens !== trial.qoder.maxTokens) {
+        throw new Error('Qoder 实际预算与实验不一致，拒绝作答：' + JSON.stringify(proof.qoder));
+      }
     }
     writeFileSync(new URL('./model-receipt.json', import.meta.url), JSON.stringify(proof), { flag: 'wx' });
     const totals = ctx.subscriptionModelExperiment.watch(experiment.sessionId);
@@ -721,7 +729,7 @@ export async function runDsh(options: DshRunOptions, dependencies: DshDependenci
   for (const name of ['dshRoot', 'dshHome', 'workspace', 'provider', 'model', 'reasoningEffort', 'sessionId', 'prompt'] as const) {
     if (options[name].trim() === '') throw new Error(`DSH ${name} 不能为空。`);
   }
-  if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0 || options.timeoutMs > 2_147_483_647
+  if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 0 || (options.timeoutMs === 0 && !options.modelTrial) || options.timeoutMs > 2_147_483_647
     || !Number.isSafeInteger(options.maxTokens) || options.maxTokens <= 0) throw new Error('DSH 超时与每请求输出 Token 上限必须是有效正整数。');
   // DSH 0.2.2 起 SDK 的 run 走 session/query 原生路由：以 / 开头的文本先按命令名在
   // 当前 Agent 的命令表里解析，命中 compact/permission/plan/goal 就作为原生命令执行，
@@ -762,6 +770,10 @@ export async function runDsh(options: DshRunOptions, dependencies: DshDependenci
     env: childEnvironment(options.env ?? process.env, dshHome, workspacePermission),
   };
   if (options.modelTrial) launch.env.DSH_SUBSCRIPTION_EXPERIMENT = options.modelTrial.arm;
+  if (options.modelTrial?.qoder) {
+    launch.env.DSH_QODER_CONTEXT_WINDOW_CAP = String(options.modelTrial.qoder.contextWindow);
+    launch.env.QODER_MAX_OUTPUT_TOKENS = String(options.modelTrial.qoder.maxTokens);
+  }
   // 显式工厂用于不调用模型的协议/生命周期测试；生产只加载上述已验证的构建产物。
   let harness: DshHarness;
   try {
@@ -790,7 +802,8 @@ export async function runDsh(options: DshRunOptions, dependencies: DshDependenci
       cancel = () => { interruption = 'cancelled'; resolveStop(); };
       options.signal?.addEventListener('abort', cancel, { once: true });
       if (options.signal?.aborted) cancel();
-      timer = setTimeout(() => { interruption = 'timeout'; resolveStop(); }, options.timeoutMs);
+      // A/B may opt out of the whole-answer deadline, never of abort handling or SDK startup limits.
+      if (options.timeoutMs !== 0) timer = setTimeout(() => { interruption = 'timeout'; resolveStop(); }, options.timeoutMs);
     });
     const work = Promise.resolve().then(async () => {
       if (interruption) return;

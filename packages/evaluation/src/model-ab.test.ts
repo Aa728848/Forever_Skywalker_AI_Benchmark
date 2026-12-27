@@ -16,7 +16,7 @@ const plan: AbPlan = {
 
 function solve(o: DshRunOptions): DshRunResult {
   const execution = o.modelTrial!.arm === 'optimized';
-  const modelReceipt: ModelReceipt = { ...o.modelTrial!, mode: 'adaptive', execution, recoveryEligible: execution,
+  const modelReceipt: ModelReceipt = { ...o.modelTrial!, advisorEnabled: false, mode: 'adaptive', execution, recoveryEligible: execution,
     anchor: 'auto', runaway: true, openCache: true, flashCache: true };
   return { finishReason: 'completed', modelReceipt, durationMs: execution ? 10 : 20, finalResponse: 'ok', usage: null,
     reasoning: { characters: 0, blocks: 0, messages: 0, longestBlock: 0 },
@@ -59,6 +59,36 @@ it('同条件独立作答、轮换 AB/BA；配对不混分，续跑不重付，�
     const changed = (r: ComparisonRow) => ({ ...r, evaluation: { ...r.evaluation!, environmentKey: 'drift' } });
     expect(pair(a, changed(b!)).delta).toBeNull();
     expect(summarizePairs([pair(), pair(changed(a!), changed(b!))])).toMatchObject({ drift: true, paired: 0, delta: null });
+  } finally { cleanupComparisonScratch(scratch); }
+});
+
+it('并发只跨型号，每个型号的两组不重叠，回执和预算成对验证', async () => {
+  const scratch = createComparisonScratch();
+  const targets = ['GLM-5.4', 'DeepSeek-Flash', 'Kimi-K3.2-Flash'].map(model => ({ ...target, model, provider: 'qoder' }));
+  const config = { ...plan, targets, rounds: 1, modelConcurrency: 2, qoderContextWindow: 1000000,
+    common: { ...plan.common, timeoutMs: 0, maxTokens: 131072 } };
+  const active = new Set<string>();
+  let max = 0;
+  const answers: string[] = [];
+  try {
+    const groups = await runAb(config, join(scratch.directory, 'lanes'), false, {
+      async solve(o) {
+        expect(o.timeoutMs).toBe(0);
+        expect(o.modelTrial?.qoder).toEqual({ contextWindow: 1000000, maxTokens: 131072 });
+        expect(active.has(o.model)).toBe(false);
+        active.add(o.model);
+        max = Math.max(max, active.size);
+        await new Promise<void>(resolve => setImmediate(resolve));
+        active.delete(o.model);
+        answers.push(o.model);
+        return solve(o);
+      },
+      async evaluate() { return { environmentKey: 'fixed', status: { classification: 'check-failed', scoring: { total: 40 } } } as ComparisonEvaluation; },
+    });
+    expect(max).toBe(2);
+    expect(answers).toHaveLength(6);
+    expect(groups).toHaveLength(3);
+    expect(groups.every(g => g.paired === 1)).toBe(true);
   } finally { cleanupComparisonScratch(scratch); }
 });
 

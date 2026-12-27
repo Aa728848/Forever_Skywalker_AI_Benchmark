@@ -386,7 +386,7 @@ export function validateComparison(options: DshComparisonOptions): void {
   if (options.modes.length < 1 || options.modes.length > 8 || new Set(options.modes).size !== options.modes.length || options.modes.some(mode => !/^[a-z][a-z0-9-]{0,31}$/.test(mode))) throw new Error('请选择 1–8 个不重复的推理等级标识。');
   if (!Number.isSafeInteger(options.repeats) || options.repeats < 1 || options.repeats > 20) throw new Error('重复次数须为 1–20。');
   if (!Number.isSafeInteger(options.maxTokens) || options.maxTokens < 1) throw new Error('每次请求输出上限须为正整数。');
-  if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 1000 || options.timeoutMs > 86_400_000) throw new Error('每次作答时间上限须为 1 秒至 24 小时。');
+  if (!Number.isSafeInteger(options.timeoutMs) || (options.timeoutMs < 1000 && !(options.modelTrial && options.timeoutMs === 0)) || options.timeoutMs > 86_400_000) throw new Error('每次作答时间上限须为 1 秒至 24 小时。');
   // 上限取 16：并行作答共享同一份模型配额与本机容器资源，再高只会摊薄配额并加剧限流与容器争用；
   // 它与题库规模无关（题库超过 16 题时按 16 路并行分批推进）。
   const concurrency = options.concurrency ?? 1;
@@ -445,7 +445,7 @@ export function renderComparison(report: DshComparisonReport): string {
     `作答：${cell(report.settings.provider)} / ${cell(report.settings.model)} · DSH profile：${cell(report.settings.profile)}`,
     ...(report.settings.modelTrial ? [`专项实验：${report.settings.modelTrial.arm} · ${report.settings.modelTrial.family} · ${report.settings.modelTrial.version} · 构建 ${report.settings.modelTrial.build}`] : []),
     `工作区权限：${cell(report.settings.workspacePermission)}（每题独立工作区为边界）`,
-    `每题 ${report.settings.repeats} 次；每次限时 ${report.settings.timeoutMs / 60_000} 分钟；每次模型请求输出上限 ${report.settings.maxTokens} Token（不是整题总预算）。`, '',
+    `每题 ${report.settings.repeats} 次；${report.settings.timeoutMs === 0 ? '整题作答不限时' : '每次限时 ' + report.settings.timeoutMs / 60_000 + ' 分钟'}；每次模型请求输出上限 ${report.settings.maxTokens} Token（不是整题总预算）。`, '',
     ...report.settings.modes.includes('default') ? ['default 表示未向 DSH 指定思考等级，沿用供应商/模型配置；不等同于 off，也不代表已测得实际思考深度。', ''] : [],
     '以下为所选题目的试评均分，核心题与来源集成题的分级汇总另存；缺测不补分。', '',
     '| 赛道 | DSH 预设 | 思考等级 | 完成/计划 | 已评分 | 验证通过 | 均分 /100 | 计入均分行数 |',
