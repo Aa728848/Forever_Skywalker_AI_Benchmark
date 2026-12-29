@@ -47,6 +47,15 @@ pnpm dsh:ab --target kimi-code/k3.2-flash --tasks CACHE-04 --reasoning high --ru
 - 只比较实际路线、预设、策略回执、评分环境一致的完整配对，按模型与赛道分别汇总 B−A。超时、缺测与无效样本单列；先看覆盖率，不把少数完成样本当作整体提升。`sourceHead` 只是本地源码参考，不代表工作树干净；实际实现以 SHA-256 为准。
 - Token 只加总已提交助手消息的明确计数；字段缺报显示未知，不估算账单。工具诊断限主会话，读同一文件同一区间不一定冗余；校验只认支持的直接命令和明确退出码，恢复指同命令同工作目录从失败变为成功。诊断不参与评分。
 
+Flash 长推理专项先做同预算预检，不自动增加预算。示例选择前端交互、长会话性能和故障恢复，分别检查两档，每档 12 次计划作答；须核对线路、套餐和实际窗口后才考虑付费运行。
+
+```powershell
+pnpm dsh:ab --target deepseek-official/deepseek-flash --target kimi-code/k3.2-flash --tasks FE-04,PERF-04,STATE-04 --max-tokens 131072 --reasoning high --check
+pnpm dsh:ab --target deepseek-official/deepseek-flash --target kimi-code/k3.2-flash --tasks FE-04,PERF-04,STATE-04 --max-tokens 131072 --reasoning max --check
+```
+
+配对效率同时给出首个前台校验的通过数/有回执数、耗时 P95、上报推理量均值和每通过一题的用量（含配对内失败样本，缺报或无人通过时未知）。首检不是评分器首稿通过率。逐题交付诊断保留未配对行，区分真实输出达限、空答、正常停止却留下截断标记和进展治理截流。未公开的计费推理不能从文字长度反推。
+
 ## 提交与评分
 
 在 DSH 中比较同一模型的思考等级，可用一个命令自动导出、作答、提交和生成对比报告：

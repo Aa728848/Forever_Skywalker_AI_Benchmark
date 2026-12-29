@@ -83,6 +83,10 @@ async function main() {
   const total = taskIds.length * routes.length * rounds * 2;
   console.log(`${routes.length} 模型 × ${taskIds.length} 题 × ${rounds} 轮 × 2 组 = ${total} 次作答。${plan.common.timeoutMs ? '每题 ' + plan.common.timeoutMs / 60_000 + ' 分钟' : '整题不限时'}，每请求 ${plan.common.maxTokens} Token。`);
   console.log(`模型并发 ${Math.min(routes.length, modelConcurrency)}，模型内串行；上下文 ${plan.qoderContextWindow ?? '线路默认'}；顾问关闭。`);
+  if (plan.targets.some(t => t.plugin.family === 'deepseek-v41-flash' || t.plugin.family === 'kimi-k32-flash')) {
+    if (plan.common.maxTokens <= 16384) console.warn('长推理评测：当前输出预算可能在交付前耗尽。请核对线路上限，按需显式设置相同 --max-tokens；不会自动提高用量。');
+    if (preset === 'direct') console.warn('直通预设在自适应模式下不注入专项提示，请核对两组实际策略。');
+  }
   if (!plan.common.image || !plan.common.imageDigest) throw new Error('未配置固定 Linux 镜像。');
   const scratch = createComparisonScratch();
   try {

@@ -75,7 +75,9 @@ export function readReceipt(path: string, trial: ModelTrial, preset: DshPreset, 
 
 const fields = ['inputTokens', 'outputTokens', 'reasoningTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens'] as const;
 const counts = ['rootCalls', 'childCalls', 'toolErrors', 'reads', 'repeatedReads', 'edits', 'checks', 'checkFailures', 'recoveredChecks'] as const;
-type ToolCounts = Record<(typeof counts)[number], number> & { firstEditMs: number | null };
+const extraCounts = ['repeatedFailures', 'outputLimits', 'emptyLimits', 'emptyStops', 'truncatedClaims'] as const;
+type ToolCounts = Record<(typeof counts)[number], number> & Partial<Record<(typeof extraCounts)[number], number>>
+  & { firstEditMs: number | null; firstCheckPassed?: boolean | null };
 const natural = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
 
@@ -88,6 +90,8 @@ export function readToolCounts(path: string): ToolCounts | null {
       if (!natural(raw[key])) return null;
       result[key] = raw[key];
     }
+    if (typeof raw.firstCheckPassed === 'boolean' && result.checks > 0) result.firstCheckPassed = raw.firstCheckPassed;
+    for (const key of extraCounts) if (natural(raw[key])) result[key] = raw[key];
     return result;
   } catch { return null; }
 }
@@ -96,13 +100,19 @@ export function readToolCounts(path: string): ToolCounts | null {
 export function modelDiagnostics(events: readonly { type: string; data: Record<string, unknown> }[], tools: ToolCounts | null) {
   const totals = Object.fromEntries(fields.map(key => [key, 0])) as Record<(typeof fields)[number], number | null>;
   let messages = 0, usageReports = 0, compactions = 0, recoveryNotices = 0, progressNotices = 0;
+  let progressCuts = 0, deliveryNotices = 0, reasoningWithoutText = 0;
   for (const { type, data } of events) {
     if (type === 'compaction/end') compactions++;
+    if (type === 'turn/end' && object(data.reason) && data.reason.kind === 'aborted') {
+      const cause = data.reason.reason;
+      if (object(cause) && cause.kind === 'hook' && cause.reason === 'deepseek-v41-flash-progress-governor') progressCuts++;
+    }
     if (type === 'user/message') {
       const message = object(data.message) ? data.message : data;
       const source = object(message.source) ? message.source : null;
       if (source?.form === 'notice' && source.kind === 'dsh-chatgpt-subscription') {
         if (source.summary === 'Repeated check failure') recoveryNotices++;
+        if (source.summary === 'Delivery check') deliveryNotices++;
         if (source.summary === 'Model profile progress check' || source.summary === 'DeepSeek V4.1 Flash progress check') progressNotices++;
       }
     }
@@ -110,10 +120,14 @@ export function modelDiagnostics(events: readonly { type: string; data: Record<s
     messages++;
     const usage = object(data.usage) ? data.usage : null;
     if (usage) usageReports++;
+    const blocks = object(data.message) ? data.message.content : undefined;
+    if (natural(usage?.reasoningTokens) && usage.reasoningTokens > 0 && Array.isArray(blocks)
+      && !blocks.some(b => object(b) && b.type === 'reasoning' && typeof b.text === 'string' && b.text.trim())) reasoningWithoutText++;
     for (const key of fields) {
       const value = usage?.[key], prior = totals[key];
       totals[key] = prior !== null && natural(value) && Number.isSafeInteger(prior + value) ? prior + value : null;
     }
   }
-  return { messages, usageReports, observedTokens: usageReports ? totals : null, tools, compactions, recoveryNotices, progressNotices };
+  return { messages, usageReports, observedTokens: usageReports ? totals : null, tools, compactions, recoveryNotices, progressNotices,
+    progressCuts, deliveryNotices, reasoningWithoutText };
 }

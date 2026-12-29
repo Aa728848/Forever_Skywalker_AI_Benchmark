@@ -102,3 +102,31 @@ it('只计真实助手消息；缺字段不当零，不把重试或思考字符�
   expect(modelDiagnostics([], null).observedTokens).toBeNull();
   expect(modelDiagnostics([first, { type: 'assistant/message', data: {} }], null).observedTokens?.inputTokens).toBeNull();
 });
+
+it('区分缺失用量、无可见思考、真实截流、首检结果和每通过一题消耗', async () => {
+  const scratch = createComparisonScratch(), directory = join(scratch.directory, 'diagnostics');
+  const tools = { rootCalls: 2, childCalls: 1, edits: 1, reads: 0, repeatedReads: 0, toolErrors: 0, firstEditMs: 2,
+    checks: 2, checkFailures: 1, recoveredChecks: 1, firstCheckPassed: false, repeatedFailures: 0, outputLimits: 1, emptyLimits: 1, emptyStops: 0, truncatedClaims: 0 };
+  const events = [{ type: 'assistant/message', data: { usage: { totalTokens: 45, reasoningTokens: 20 }, message: { content: [{ type: 'text', text: 'ok' }] } } },
+    { type: 'turn/end', data: { reason: { kind: 'aborted', reason: { kind: 'hook', reason: 'deepseek-v41-flash-progress-governor' } } } }];
+  const diagnostics = modelDiagnostics(events, tools);
+  expect(diagnostics).toMatchObject({ progressCuts: 1, reasoningWithoutText: 1 });
+  expect(modelDiagnostics([{ type: 'turn/end', data: { reason: { kind: 'aborted', reason: { kind: 'user' } } } }], null).progressCuts).toBe(0);
+  let n = 0;
+  try {
+    const [group] = await runAb(plan, directory, false, {
+      async solve(o) {
+        n++;
+        return { ...solve(o), durationMs: n * 10, diagnostics: n === 2 ? modelDiagnostics([], null) : diagnostics };
+      },
+      async evaluate() {
+        return { environmentKey: 'fixed', status: { classification: n === 1 ? 'passed' : 'check-failed', scoring: { total: n === 1 ? 100 : 50 } } } as ComparisonEvaluation;
+      },
+    });
+    expect(group?.baseline).toMatchObject({ p95Ms: 40, tokensPerPass: 90, passed: 1, firstChecksPassed: 0, firstCheckSamples: 2, reasoningTokens: 20 });
+    expect(group?.optimized).toMatchObject({ p95Ms: 30, tokensPerPass: null, totalTokens: null, passed: 0, tokenSamples: 1, reasoningTokens: null });
+    const report = readFileSync(join(directory, 'ab.md'), 'utf8');
+    expect(report).toContain('| 0/2 | 40 | 20 | 90 |');
+    expect(report).toContain('| 1/1 | 0/0 | 1/0 | 20 | 1 |');
+  } finally { cleanupComparisonScratch(scratch); }
+});

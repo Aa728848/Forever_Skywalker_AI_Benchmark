@@ -77,9 +77,19 @@ export function summarizePairs(pairs: Pair[]) {
   const armMetrics = (arm: TrialArm) => {
     const rows = usable.map(p => p[arm]!);
     const tokens = rows.map(r => r.diagnostics?.observedTokens?.totalTokens ?? null).filter((n): n is number => n !== null);
-    return { score: mean(rows.map(r => r.score!)), durationMs: mean(rows.map(r => r.durationMs!)),
-      passed: rows.filter(r => r.classification === 'passed').length,
-      totalTokens: tokens.length === rows.length ? mean(tokens) : null, tokenSamples: tokens.length };
+    const durations = rows.map(r => r.durationMs).filter((n): n is number => n !== null && Number.isFinite(n) && n >= 0).sort((a, b) => a - b);
+    const passed = rows.filter(r => r.classification === 'passed').length;
+    const firstChecks = rows.map(r => r.diagnostics?.tools?.firstCheckPassed).filter(x => typeof x === 'boolean');
+    const reasoning = rows.map(r => r.diagnostics?.observedTokens?.reasoningTokens).filter((n): n is number => n != null);
+    const sum = tokens.reduce((a, b) => a + b, 0);
+    const complete = rows.length > 0 && tokens.length === rows.length && Number.isSafeInteger(sum);
+    const timed = rows.length > 0 && durations.length === rows.length;
+    return { score: mean(rows.map(r => r.score!)), durationMs: timed ? mean(durations) : null,
+      p95Ms: timed ? durations[Math.ceil(durations.length * 0.95) - 1]! : null, passed,
+      firstChecksPassed: firstChecks.filter(Boolean).length, firstCheckSamples: firstChecks.length,
+      totalTokens: complete ? mean(tokens) : null, tokenSamples: tokens.length,
+      reasoningTokens: reasoning.length === rows.length ? mean(reasoning) : null,
+      tokensPerPass: complete && passed > 0 ? Math.round(sum / passed) : null };
   };
   return { planned: pairs.length, paired: usable.length, drift,
     baseline: armMetrics('baseline'), optimized: armMetrics('optimized'),
@@ -109,6 +119,14 @@ function publish(directory: string, plan: AbPlan, pairs: Pair[], state: string) 
     '| 路由 | 赛道 | 有效/计划 | 均分 A→B | Δ B−A | 胜/平/负 | 通过 A→B | 平均毫秒 A→B | 可见总 Token 均值 A→B |',
     '|---|---|---|---|---|---|---|---|---|',
     ...groups.map(g => `| ${cell(g.provider + '/' + g.model)} | ${g.track} | ${g.drift ? '漂移' : g.paired}/${g.planned} | ${show(g.baseline.score)}→${show(g.optimized.score)} | ${show(g.delta)} | ${g.wins}/${g.ties}/${g.losses} | ${g.baseline.passed}→${g.optimized.passed} | ${show(g.baseline.durationMs)}→${show(g.optimized.durationMs)} | ${show(g.baseline.totalTokens)}→${show(g.optimized.totalTokens)} |`),
+    '', '## 配对效率', '',
+    '首检只指首个有明确退出码的前台校验，不代表首稿通过。每通过一题的 Token = 同组可比作答（含未通过）的总量 ÷ 通过题数。缺报不补零。', '',
+    '| 路由 | 赛道 | 组 | 首检通过/有回执 | P95 毫秒 | 平均推理 Token | 每通过一题 Token |',
+    '|---|---|---|---|---|---|---|',
+    ...groups.flatMap(g => (['baseline', 'optimized'] as const).map(arm => {
+      const r = g[arm];
+      return `| ${cell(g.provider + '/' + g.model)} | ${g.track} | ${arm} | ${r.firstCheckSamples ? r.firstChecksPassed + '/' + r.firstCheckSamples : '—'} | ${show(r.p95Ms)} | ${show(r.reasoningTokens)} | ${show(r.tokensPerPass)} |`;
+    })),
     '', '## 逐题诊断', '',
     '可见 Token 只累加助手消息明确上报的字段，非计费量；重复读取指同文件同范围再次读取，不等于浪费。', '',
     '| 路由 | 题目 | 轮次 | 组 | 状态 | 分数 | 工具 主/子 | 重读 | 首改 ms | 校验/失败/恢复 | 纠偏/进展 | 压缩 | 备注 |',
@@ -116,6 +134,14 @@ function publish(directory: string, plan: AbPlan, pairs: Pair[], state: string) 
     ...pairs.flatMap(p => (['baseline', 'optimized'] as const).map(arm => {
       const row = p[arm], d = row?.diagnostics, t = d?.tools;
       return `| ${cell(p.provider + '/' + p.model)} | ${p.taskId} | ${p.round} | ${arm} | ${cell(row?.finish ?? row?.phase ?? '未运行')} | ${show(row?.score)} | ${show(t?.rootCalls)}/${show(t?.childCalls)} | ${show(t?.repeatedReads)} | ${show(t?.firstEditMs)} | ${show(t?.checks)}/${show(t?.checkFailures)}/${show(t?.recoveredChecks)} | ${show(d?.recoveryNotices)}/${show(d?.progressNotices)} | ${show(d?.compactions)} | ${p.reason ?? ''} |`;
+    })),
+    '', '## 交付和推理诊断（含未配对作答）', '',
+    '上限指触及输出上限的请求。疑似截断仅指正常停止但代码未闭合且末行明确声称截断。无可见思考指模型上报推理用量而未返回思考正文的消息数，不估计隐含费用。', '',
+    '| 路由 | 题目/轮次 | 组 | 相同失败 | 上限/空答达限 | 空停/疑似截断 | 治理截流/补答提醒 | 推理 Token | 无可见思考 |',
+    '|---|---|---|---|---|---|---|---|---|',
+    ...pairs.flatMap(p => (['baseline', 'optimized'] as const).map(arm => {
+      const d = p[arm]?.diagnostics, t = d?.tools;
+      return `| ${cell(p.provider + '/' + p.model)} | ${p.taskId}/${p.round} | ${arm} | ${show(t?.repeatedFailures)} | ${show(t?.outputLimits)}/${show(t?.emptyLimits)} | ${show(t?.emptyStops)}/${show(t?.truncatedClaims)} | ${show(d?.progressCuts)}/${show(d?.deliveryNotices)} | ${show(d?.observedTokens?.reasoningTokens)} | ${show(d?.reasoningWithoutText)} |`;
     })),
     '', '## 插件身份', '',
     ...plan.targets.map(t => `- ${cell(t.provider + '/' + t.model)} · ${t.plugin.family} · ${t.plugin.version} · Git ${t.plugin.sourceHead ?? '未知'} · SHA-256 ${t.plugin.build}`), '',
